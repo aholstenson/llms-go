@@ -598,21 +598,16 @@ func WithWebSearch(webSearch bool) GenerateOption {
 
 // WithResponseSchema enables structured output with a JSON schema derived from type T.
 // The schema name is auto-derived from the type name (e.g., "TopicSummary" -> "topic_summary").
+//
+// Before the schema is sent, each $ref with sibling keywords is replaced
+// with a copy of its definition, because strict modes refuse such a $ref.
+// This occurs, for example, for a struct-typed field with a
+// jsonschema_description tag. Use ValidateResponseSchema to find the other
+// problems that a provider refuses, without a network call.
 func WithResponseSchema[T any]() GenerateOption {
-	schema := jsonSchemaReflector.Reflect(new(T))
-	name := deriveSchemaName[T]()
+	rs := newResponseSchema[T]()
 	return func(opts *generateContentOptions) error {
-		opts.ResponseSchema = &ResponseSchema{
-			Name:   name,
-			Schema: schema,
-			ParseInto: func(data []byte) (any, error) {
-				var result T
-				if err := json.Unmarshal(data, &result); err != nil {
-					return nil, err
-				}
-				return StructuredResult[T]{Data: result, Raw: string(data)}, nil
-			},
-		}
+		opts.ResponseSchema = rs
 		return nil
 	}
 }
@@ -636,20 +631,9 @@ func WithResponseSchema[T any]() GenerateOption {
 //	    llms.ConfigureSubParser("text", mySubParserConfig),
 //	)
 func WithStructuredStreaming[T any](handler StructuredStreamingFunc, streamOpts ...StructuredStreamingOption) GenerateOption {
-	schema := jsonSchemaReflector.Reflect(new(T))
-	name := deriveSchemaName[T]()
+	rs := newResponseSchema[T]()
 	return func(opts *generateContentOptions) error {
-		opts.ResponseSchema = &ResponseSchema{
-			Name:   name,
-			Schema: schema,
-			ParseInto: func(data []byte) (any, error) {
-				var result T
-				if err := json.Unmarshal(data, &result); err != nil {
-					return nil, err
-				}
-				return StructuredResult[T]{Data: result, Raw: string(data)}, nil
-			},
-		}
+		opts.ResponseSchema = rs
 		opts.StructuredStreamingFunc = handler
 		opts.StructuredStreamingSchemaAuto = true
 		opts.StructuredStreamingSchemaBuilder = func(registry map[string]SubParserConfig) *jsonstream.Schema {
@@ -662,24 +646,29 @@ func WithStructuredStreaming[T any](handler StructuredStreamingFunc, streamOpts 
 // WithStructuredStreamingCustom enables structured streaming with a custom jsonstream schema.
 // Use this for advanced control over which fields emit streaming events.
 func WithStructuredStreamingCustom[T any](jsSchema *jsonstream.Schema, handler StructuredStreamingFunc) GenerateOption {
-	schema := jsonSchemaReflector.Reflect(new(T))
-	name := deriveSchemaName[T]()
+	rs := newResponseSchema[T]()
 	return func(opts *generateContentOptions) error {
-		opts.ResponseSchema = &ResponseSchema{
-			Name:   name,
-			Schema: schema,
-			ParseInto: func(data []byte) (any, error) {
-				var result T
-				if err := json.Unmarshal(data, &result); err != nil {
-					return nil, err
-				}
-				return StructuredResult[T]{Data: result, Raw: string(data)}, nil
-			},
-		}
+		opts.ResponseSchema = rs
 		opts.StructuredStreamingFunc = handler
 		opts.StructuredStreamingSchema = jsSchema
 		opts.StructuredStreamingSchemaAuto = false
 		return nil
+	}
+}
+
+// newResponseSchema returns the response schema for type T. Its schema is
+// reflected from T, and it parses a response into a StructuredResult[T].
+func newResponseSchema[T any]() *ResponseSchema {
+	return &ResponseSchema{
+		Name:   deriveSchemaName[T](),
+		Schema: jsonSchemaReflector.Reflect(new(T)),
+		ParseInto: func(data []byte) (any, error) {
+			var result T
+			if err := json.Unmarshal(data, &result); err != nil {
+				return nil, err
+			}
+			return StructuredResult[T]{Data: result, Raw: string(data)}, nil
+		},
 	}
 }
 

@@ -17,7 +17,6 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/ssestream"
 	"github.com/anthropics/anthropic-sdk-go/v2/shared/constant"
-	"github.com/invopop/jsonschema"
 )
 
 // anthropicResponseFromError pulls the *http.Response out of an Anthropic
@@ -362,14 +361,9 @@ func (m *anthropicModel) newSession(ctx context.Context, options ...GenerateOpti
 
 	// Add structured output format if ResponseSchema is set
 	if opts.ResponseSchema != nil {
-		schemaBytes, err := json.Marshal(opts.ResponseSchema.Schema.(*jsonschema.Schema))
+		rawJSON, err := responseSchemaJSON(opts.ResponseSchema)
 		if err != nil {
-			return nil, fmt.Errorf("failed to marshal response schema: %w", err)
-		}
-
-		var rawJSON map[string]any
-		if err := json.Unmarshal(schemaBytes, &rawJSON); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal response schema: %w", err)
+			return nil, err
 		}
 
 		params.OutputFormat = anthropic.BetaJSONOutputFormatParam{Schema: rawJSON}

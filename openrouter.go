@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/aholstenson/llms-go/jsonstream"
-	"github.com/invopop/jsonschema"
 	openrouter "github.com/revrost/go-openrouter"
 )
 
@@ -208,7 +207,11 @@ func (m *openrouterModel) newSession(ctx context.Context, options ...GenerateOpt
 	}
 
 	if opts.ResponseSchema != nil {
-		schemaBytes, err := json.Marshal(opts.ResponseSchema.Schema.(*jsonschema.Schema))
+		rawJSON, err := responseSchemaJSON(opts.ResponseSchema)
+		if err != nil {
+			return nil, err
+		}
+		schemaBytes, err := json.Marshal(rawJSON)
 		if err != nil {
 			return nil, fmt.Errorf("failed to marshal response schema: %w", err)
 		}

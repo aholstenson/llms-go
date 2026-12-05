@@ -515,6 +515,25 @@ The same request fails the same way each time, so the library does not retry
 it, and the session ends (`done == true`). A content policy block that comes
 with status 400 is a `*ContentPolicyError`, not a `*InvalidRequestError`.
 
+A response schema is a common cause. OpenAI strict mode and Anthropic
+structured outputs refuse a `$ref` with sibling keywords, which the reflector
+makes for a struct-typed field with a `jsonschema_description` tag. The library
+repairs this before it sends the schema: it replaces such a `$ref` with a copy
+of the definition, so each field keeps its own description. Use
+`ValidateResponseSchema` in a test to find the other problems without a
+network call, for example a map field or an `omitempty` field in OpenAI strict
+mode:
+
+```go
+func TestAnswerSchema(t *testing.T) {
+    for _, p := range []llms.GenAISystem{llms.GenAISystemOpenAI, llms.GenAISystemAnthropic} {
+        if err := llms.ValidateResponseSchema[Answer](p); err != nil {
+            t.Error(err) // response schema "answer" is not valid for openai: #/properties/tags: ...
+        }
+    }
+}
+```
+
 ## Usage and cost
 
 A `MetricsRecorder` collects the token counters of each call. Set one on the
