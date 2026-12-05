@@ -235,6 +235,105 @@ func IsContentPolicy(err error) bool {
 	return errors.As(err, &pe)
 }
 
+// InvalidRequestError is returned when a provider refuses a request because
+// the request itself is not correct. The provider answered with HTTP status
+// 400 Bad Request, 413 Content Too Large or 422 Unprocessable Content. The
+// cause is in the request, for example a response schema that the provider
+// does not accept, an unsupported parameter or a prompt that is too large.
+// The same request fails the same way each time, so the library does not
+// retry it.
+//
+// A content policy block can also come with status 400. It is returned as a
+// *ContentPolicyError and not as an InvalidRequestError.
+//
+// Use errors.As or IsInvalidRequest to find it in a wrapped error chain. The
+// fields hold the provider's own explanation, so callers do not need the
+// provider SDKs to show why a call failed.
+//
+// Fields:
+//   - Provider: the GenAI system (e.g. "openai").
+//   - Model: the model ID requested.
+//   - StatusCode: the HTTP status: 400, 413 or 422.
+//   - Code: the provider's error code, e.g. "invalid_json_schema" from
+//     OpenAI, "invalid_request_error" from Anthropic or "INVALID_ARGUMENT"
+//     from Google. It is "" when the provider did not send one.
+//   - Param: the request parameter that caused the error, e.g.
+//     "text.format.schema", or "" when the provider did not send one.
+//   - Message: the provider's error message.
+//   - Cause: the error from the provider SDK.
+type InvalidRequestError struct {
+	Provider   string
+	Model      string
+	StatusCode int
+	Code       string
+	Param      string
+	Message    string
+	Cause      error
+}
+
+func (e *InvalidRequestError) Error() string {
+	b := []byte("invalid request")
+	if e.Provider != "" || e.Model != "" {
+		b = append(b, " ("...)
+		if e.Provider != "" {
+			b = append(b, e.Provider...)
+			if e.Model != "" {
+				b = append(b, '/')
+			}
+		}
+		b = append(b, e.Model...)
+		b = append(b, ')')
+	}
+	if e.StatusCode != 0 {
+		b = append(b, fmt.Sprintf(" (status %d)", e.StatusCode)...)
+	}
+	if e.Param != "" {
+		b = append(b, " (param "...)
+		b = append(b, e.Param...)
+		b = append(b, ')')
+	}
+	if e.Code != "" {
+		b = append(b, ": "...)
+		b = append(b, e.Code...)
+	}
+	if e.Message != "" {
+		b = append(b, ": "...)
+		b = append(b, e.Message...)
+	}
+	// Without a code and a message, the error of the SDK is the only
+	// explanation.
+	if e.Code == "" && e.Message == "" && e.Cause != nil {
+		b = append(b, ": "...)
+		b = append(b, e.Cause.Error()...)
+	}
+	return string(b)
+}
+
+func (e *InvalidRequestError) Unwrap() error {
+	return e.Cause
+}
+
+// IsInvalidRequest reports whether err contains an *InvalidRequestError: the
+// provider refused the request because the request is not correct. Another
+// attempt with the same request fails the same way.
+func IsInvalidRequest(err error) bool {
+	var ie *InvalidRequestError
+	return errors.As(err, &ie)
+}
+
+// isInvalidRequestStatusCode reports whether an HTTP status code means that
+// the provider refused the request because the request is not correct:
+//   - 400: Bad Request
+//   - 413: Content Too Large
+//   - 422: Unprocessable Content
+func isInvalidRequestStatusCode(code int) bool {
+	switch code {
+	case 400, 413, 422:
+		return true
+	}
+	return false
+}
+
 // IsRetryable reports whether a failed model call can be attempted again
 // against the same conversation without replaying output. It is true for a
 // transient provider failure — a rate limit, an overload, a stream event that

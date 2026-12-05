@@ -91,6 +91,28 @@ func openaiContentPolicy(err error) (status int, code, message string, ok bool) 
 	return 0, "", "", false
 }
 
+// openaiInvalidRequest returns an *InvalidRequestError when err is an HTTP
+// error from OpenAI with status 400, 413 or 422, or nil otherwise.
+func openaiInvalidRequest(model string, err error) *InvalidRequestError {
+	var oe *openai.Error
+	if !errors.As(err, &oe) || !isInvalidRequestStatusCode(oe.StatusCode) {
+		return nil
+	}
+	code := oe.Code
+	if code == "" {
+		code = oe.Type
+	}
+	return &InvalidRequestError{
+		Provider:   string(GenAISystemOpenAI),
+		Model:      model,
+		StatusCode: oe.StatusCode,
+		Code:       code,
+		Param:      oe.Param,
+		Message:    oe.Message,
+		Cause:      err,
+	}
+}
+
 // openaiStreamDecodeError is a stream event that the SDK could not decode
 // because its data is not complete JSON, for example when a connection
 // cuts an event. The fault is in the transport and not in the request, so
@@ -1036,6 +1058,11 @@ func (t *openaiTurn) Next(ctx context.Context) (TurnOutput, error) {
 				PartialUsage:  partialUsage,
 				Cause:         err,
 			})
+		}
+
+		if ie := openaiInvalidRequest(m.model, err); ie != nil {
+			m.metrics.RecordCallDuration(ctx, GenAISystemOpenAI, GenAIOperationChat, GenAIModel(m.model), time.Since(start), GenAIErrorTypeInvalidRequest)
+			return TurnOutput{}, ie
 		}
 
 		m.metrics.RecordCallDuration(ctx, GenAISystemOpenAI, GenAIOperationChat, GenAIModel(m.model), time.Since(start), GenAIErrorTypeInternal)

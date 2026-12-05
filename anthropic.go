@@ -108,6 +108,32 @@ func anthropicUnavailable(err error) (status int, ok bool) {
 	return 0, false
 }
 
+// anthropicInvalidRequest returns an *InvalidRequestError when err is an
+// HTTP error from Anthropic with status 400, 413 or 422, or nil otherwise. An
+// error event inside an open stream is not an HTTP error, so it gives nil.
+func anthropicInvalidRequest(model string, err error) *InvalidRequestError {
+	var se *anthropicStreamError
+	if errors.As(err, &se) {
+		return nil
+	}
+	var ae *anthropic.Error
+	if !errors.As(err, &ae) || !isInvalidRequestStatusCode(ae.StatusCode) {
+		return nil
+	}
+	code := string(ae.ErrorCode())
+	if code == "" {
+		code = string(ae.Type())
+	}
+	return &InvalidRequestError{
+		Provider:   string(GenAISystemAnthropic),
+		Model:      model,
+		StatusCode: ae.StatusCode,
+		Code:       code,
+		Message:    ae.Message,
+		Cause:      err,
+	}
+}
+
 type anthropicModel struct {
 	logger            *slog.Logger
 	metrics           *Metrics
@@ -1224,6 +1250,11 @@ func (t *anthropicTurn) Next(ctx context.Context) (TurnOutput, error) {
 				PartialOutput: streamingEmitted,
 				PartialUsage:  partialUsage,
 			})
+		}
+
+		if ie := anthropicInvalidRequest(m.model, err); ie != nil {
+			m.metrics.RecordCallDuration(ctx, GenAISystemAnthropic, GenAIOperationChat, GenAIModel(m.model), time.Since(start), GenAIErrorTypeInvalidRequest)
+			return TurnOutput{}, ie
 		}
 
 		m.metrics.RecordCallDuration(ctx, GenAISystemAnthropic, GenAIOperationChat, GenAIModel(m.model), time.Since(start), GenAIErrorTypeInternal)

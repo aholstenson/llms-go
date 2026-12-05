@@ -1140,6 +1140,10 @@ func (t *openrouterTurn) reportError(ctx context.Context, err error, start time.
 		}
 		return TurnOutput{}, newUE
 	}
+	if ie := openrouterInvalidRequest(m.model, err); ie != nil {
+		m.metrics.RecordCallDuration(ctx, GenAISystemOpenRouter, GenAIOperationChat, GenAIModel(m.model), time.Since(start), GenAIErrorTypeInvalidRequest)
+		return TurnOutput{}, ie
+	}
 	m.metrics.RecordCallDuration(ctx, GenAISystemOpenRouter, GenAIOperationChat, GenAIModel(m.model), time.Since(start), GenAIErrorTypeInternal)
 	return TurnOutput{}, fmt.Errorf("error from OpenRouter (model %s): %w", m.model, err)
 }
@@ -1276,11 +1280,30 @@ func openrouterContentPolicy(err error) *ContentPolicyError {
 }
 
 // upstreamPolicyCode reads the raw error body of an upstream provider and
-// reports whether its error code is a content policy code. It accepts the
-// body with and without an "error" wrapper object.
+// reports whether its error code is a content policy code.
 func upstreamPolicyCode(raw string) (code, message string, ok bool) {
+	ue, ok := parseUpstreamError(raw)
+	if !ok || !openaiPolicyCode(ue.code) {
+		return "", "", false
+	}
+	return ue.code, ue.message, true
+}
+
+// upstreamError is the error that an upstream provider sent to OpenRouter.
+type upstreamError struct {
+	code    string
+	param   string
+	message string
+}
+
+// parseUpstreamError reads the raw error body of an upstream provider, which
+// OpenRouter gives in the metadata "raw". It accepts the body with and
+// without an "error" wrapper object. A code or a param that is not a string,
+// for example a numeric status code, is ignored.
+func parseUpstreamError(raw string) (upstreamError, bool) {
 	type body struct {
 		Code    any    `json:"code"`
+		Param   any    `json:"param"`
 		Message string `json:"message"`
 	}
 	var wrapped struct {
@@ -1288,17 +1311,57 @@ func upstreamPolicyCode(raw string) (code, message string, ok bool) {
 		body
 	}
 	if json.Unmarshal([]byte(raw), &wrapped) != nil {
-		return "", "", false
+		return upstreamError{}, false
 	}
 	b := wrapped.body
 	if wrapped.Error != nil {
 		b = *wrapped.Error
 	}
-	c, isString := b.Code.(string)
-	if !isString || !openaiPolicyCode(c) {
-		return "", "", false
+	code, _ := b.Code.(string)
+	param, _ := b.Param.(string)
+	return upstreamError{code: code, param: param, message: b.Message}, true
+}
+
+// openrouterInvalidRequest returns an *InvalidRequestError when err is an
+// HTTP error from OpenRouter with status 400, 413 or 422, or nil otherwise.
+// When the upstream provider refused the request, OpenRouter gives only a
+// general message, such as "Provider returned error". The code, the param
+// and the message of the upstream provider are then used instead.
+func openrouterInvalidRequest(model string, err error) *InvalidRequestError {
+	status, ok := openrouter.HTTPStatusCode(err)
+	if !ok || !isInvalidRequestStatusCode(status) {
+		return nil
 	}
-	return c, b.Message, true
+	ie := &InvalidRequestError{
+		Provider:   string(GenAISystemOpenRouter),
+		Model:      model,
+		StatusCode: status,
+		Cause:      err,
+	}
+	var apiErr *openrouter.APIError
+	if !errors.As(err, &apiErr) {
+		return ie
+	}
+	if code, isString := apiErr.Code.(string); isString {
+		ie.Code = code
+	}
+	ie.Message = apiErr.Message
+	if apiErr.Metadata == nil {
+		return ie
+	}
+	md := *apiErr.Metadata
+	raw, _ := md["raw"].(string)
+	upstream, ok := parseUpstreamError(raw)
+	if !ok || (upstream.code == "" && upstream.message == "") {
+		return ie
+	}
+	ie.Code = upstream.code
+	ie.Param = upstream.param
+	ie.Message = upstream.message
+	if name, _ := md["provider_name"].(string); name != "" && ie.Message != "" {
+		ie.Message = name + ": " + ie.Message
+	}
+	return ie
 }
 
 // openrouterStopReason maps an OpenRouter finish reason to a StopReason. The

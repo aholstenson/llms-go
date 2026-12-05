@@ -49,6 +49,9 @@ const (
 	// GenAIErrorTypeStreamEnded is a response stream that ended before the
 	// provider sent its final event. See ErrStreamEnded.
 	GenAIErrorTypeStreamEnded GenAIErrorType = "stream_ended"
+	// GenAIErrorTypeInvalidRequest is a request that the provider refused
+	// because the request is not correct. See InvalidRequestError.
+	GenAIErrorTypeInvalidRequest GenAIErrorType = "invalid_request"
 )
 
 // Metrics provides standardized GenAI metrics for the LLM implementations.

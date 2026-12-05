@@ -69,6 +69,44 @@ func googleRetryDelayFromError(err error) (time.Duration, bool) {
 	return 0, false
 }
 
+// googleInvalidRequest returns an *InvalidRequestError when err is an API
+// error from Google with status 400, 413 or 422, or nil otherwise. Param is
+// the field of the first google.rpc.BadRequest field violation, if any.
+func googleInvalidRequest(model string, err error) *InvalidRequestError {
+	var apiErr genai.APIError
+	if !errors.As(err, &apiErr) || !isInvalidRequestStatusCode(apiErr.Code) {
+		return nil
+	}
+	var param string
+	for _, d := range apiErr.Details {
+		t, _ := d["@type"].(string)
+		if !strings.HasSuffix(t, "google.rpc.BadRequest") {
+			continue
+		}
+		violations, _ := d["fieldViolations"].([]any)
+		for _, v := range violations {
+			if fv, ok := v.(map[string]any); ok {
+				if field, ok := fv["field"].(string); ok && field != "" {
+					param = field
+					break
+				}
+			}
+		}
+		if param != "" {
+			break
+		}
+	}
+	return &InvalidRequestError{
+		Provider:   string(GenAISystemGoogle),
+		Model:      model,
+		StatusCode: apiErr.Code,
+		Code:       apiErr.Status,
+		Param:      param,
+		Message:    apiErr.Message,
+		Cause:      err,
+	}
+}
+
 type googleModel struct {
 	logger            *slog.Logger
 	metrics           *Metrics
@@ -1017,6 +1055,11 @@ func (t *googleTurn) Next(ctx context.Context) (TurnOutput, error) {
 				return TurnOutput{}, errors.Join(se, ErrStreamingPartialOutput)
 			}
 			return TurnOutput{}, se
+		}
+
+		if ie := googleInvalidRequest(m.model, err); ie != nil {
+			m.metrics.RecordCallDuration(ctx, GenAISystemGoogle, GenAIOperationChat, GenAIModel(m.model), time.Since(start), GenAIErrorTypeInvalidRequest)
+			return TurnOutput{}, ie
 		}
 
 		var apiErr genai.APIError

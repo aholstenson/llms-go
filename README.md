@@ -490,6 +490,31 @@ A block on a long agentic run is often caused by tool output in the
 transcript, not by the prompt. Log the latest tool results when you get this
 error to find the cause.
 
+### Refused requests
+
+A provider can refuse a request because the request is not correct, for
+example a response schema that it does not accept, an unsupported parameter or
+a prompt that is too large. The library reports a refusal with HTTP status 400,
+413 or 422 as a `*InvalidRequestError` for every provider. It holds the
+provider's own code, param and message, so you do not need the provider SDKs to
+show why the call failed:
+
+```go
+var ie *llms.InvalidRequestError
+if errors.As(err, &ie) {
+    // invalid request (openai/gpt-5) (status 400) (param text.format.schema):
+    // invalid_json_schema: Invalid schema for response_format 'answer': ...
+    log.Printf("%s refused the request: %s: %s", ie.Provider, ie.Code, ie.Message)
+}
+```
+
+Use `llms.IsInvalidRequest(err)` to only check for it. For OpenRouter, the
+fields hold the error of the upstream provider when OpenRouter sends it.
+
+The same request fails the same way each time, so the library does not retry
+it, and the session ends (`done == true`). A content policy block that comes
+with status 400 is a `*ContentPolicyError`, not a `*InvalidRequestError`.
+
 ## Usage and cost
 
 A `MetricsRecorder` collects the token counters of each call. Set one on the
