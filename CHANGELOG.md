@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.16.0](https://github.com/aholstenson/llms-go/compare/v0.15.0...v0.16.0) (2026-12-11)
+
+
+### Features
+
+* Add DeepSeek as a provider ([d44037b](https://github.com/aholstenson/llms-go/commit/d44037b5bbaac4736273be71d349c25337b829cc))
+* Add Mistral as a provider ([ba31853](https://github.com/aholstenson/llms-go/commit/ba31853f0ed7ed8d184d71b88ad957fe69e0bc89))
+* Add Z.ai and Zhipu GLM as providers ([443f37e](https://github.com/aholstenson/llms-go/commit/443f37eb9a87a6c012e7a6112d48712f89ae4c43))
+* Repair and check response schemas for strict modes ([1fc4521](https://github.com/aholstenson/llms-go/commit/1fc452119f46eb5fe539608fefc0c57a830aa2ad))
+* Report refused requests with the provider's code and message ([2e8ba4d](https://github.com/aholstenson/llms-go/commit/2e8ba4dc71dbb20d9e3bdf0e0f1be305b85fd93d))
+* Support any OpenAI-compatible provider ([a437e7e](https://github.com/aholstenson/llms-go/commit/a437e7e040d4b99300d7d442b83f4b6b6a77fb75))
+
+
+### Bug Fixes
+
+* Handle cut streams and loose tool calls in compat APIs ([91cc023](https://github.com/aholstenson/llms-go/commit/91cc0238b743a090808e444e31523560e43c2931))
+* Send a proxy its own key when it reuses a provider name ([f8619f1](https://github.com/aholstenson/llms-go/commit/f8619f1b735a08289c2f50d7a91a7b189428c2db))
+
 ## [0.15.0](https://github.com/aholstenson/llms-go/compare/v0.14.0...v0.15.0) (2026-11-17)
 
 
