@@ -583,6 +583,11 @@ func (s *ccStream) recv() (*ccResponse, error) {
 			payload := bytes.TrimPrefix(bytes.TrimPrefix(line, []byte("data:")), []byte(" "))
 			if bytes.Equal(payload, []byte("[DONE]")) {
 				s.done = true
+				// A chunk that has no blank line after it ends at the
+				// marker.
+				if len(data) > 0 {
+					return s.decode(data)
+				}
 				return nil, errStreamDone
 			}
 			if len(data) > 0 {

@@ -345,10 +345,14 @@ func (m *chatCompatModel) convertMessages(systemPrompt string, messages []*Messa
 				case *TextPart:
 					text.WriteString(p.Text)
 				case *ToolCallPart:
+					args := p.Arguments
+					if strings.TrimSpace(args) == "" {
+						args = "{}"
+					}
 					calls = append(calls, ccToolCall{
 						ID:       p.ID,
 						Type:     "function",
-						Function: ccFunctionCall{Name: p.Name, Arguments: p.Arguments},
+						Function: ccFunctionCall{Name: p.Name, Arguments: args},
 					})
 				default:
 					return nil, fmt.Errorf("unsupported assistant part type for %s: %T", m.system, part)
@@ -594,9 +598,10 @@ func (t *chatCompatTurn) nextNonStreaming(ctx context.Context, start time.Time, 
 
 	toolCalls := make([]ToolCall, 0, len(message.ToolCalls))
 	nativeCalls := make([]ccToolCall, 0, len(message.ToolCalls))
-	for _, tc := range message.ToolCalls {
-		toolCalls = append(toolCalls, ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: tc.Function.Arguments})
-		nativeCalls = append(nativeCalls, ccToolCall{ID: tc.ID, Type: "function", Function: tc.Function})
+	for i, tc := range message.ToolCalls {
+		id, args := t.normalizeToolCall(i, tc.ID, tc.Function.Arguments)
+		toolCalls = append(toolCalls, ToolCall{ID: id, Name: tc.Function.Name, Arguments: args})
+		nativeCalls = append(nativeCalls, ccToolCall{ID: id, Type: "function", Function: ccFunctionCall{Name: tc.Function.Name, Arguments: args}})
 	}
 
 	var thinking []ThinkingBlock
@@ -634,6 +639,20 @@ func (t *chatCompatTurn) nextNonStreaming(ctx context.Context, start time.Time, 
 	}, nil
 }
 
+// normalizeToolCall returns the ID and the arguments of the nth tool call of
+// a turn, in a form that every provider accepts when it is sent back: a call
+// without an ID (some local servers send none) gets a unique ID, and empty
+// arguments become an empty JSON object.
+func (t *chatCompatTurn) normalizeToolCall(n int, id, args string) (string, string) {
+	if id == "" {
+		id = fmt.Sprintf("call_%d_%d", t.callCount, n)
+	}
+	if strings.TrimSpace(args) == "" {
+		args = "{}"
+	}
+	return id, args
+}
+
 // stopReason maps a finish reason to a StopReason.
 func (m *chatCompatModel) stopReason(reason string, hasToolCalls bool) StopReason {
 	if hasToolCalls {
@@ -651,6 +670,8 @@ func (m *chatCompatModel) stopReason(reason string, hasToolCalls bool) StopReaso
 
 // ccToolCallAcc accumulates one streamed tool call across deltas.
 type ccToolCallAcc struct {
+	// index is the index that the provider gave the call, or -1.
+	index     int
 	ID        string
 	Name      string
 	Arguments strings.Builder
@@ -673,6 +694,43 @@ type ccStreamResult struct {
 	handling bool
 	// parseErr is a structured-output parse or dispatch failure.
 	parseErr error
+}
+
+// toolCallFor returns the accumulator that a tool call delta continues, or a
+// new one. A delta continues a call when it has the call's index, or, without
+// an index, when it has no ID or the call's ID. A delta with the index of a
+// call but another ID starts a new call: some servers send index 0 for each
+// call.
+func (out *ccStreamResult) toolCallFor(tc ccToolCall) *ccToolCallAcc {
+	key := len(out.toolCallOrder)
+	if last := len(out.toolCallOrder) - 1; last >= 0 {
+		lastKey := out.toolCallOrder[last]
+		switch {
+		case tc.Index != nil:
+			// Find the latest call with this index.
+			for i := last; i >= 0; i-- {
+				k := out.toolCallOrder[i]
+				if out.toolCalls[k].index == *tc.Index {
+					if tc.ID == "" || out.toolCalls[k].ID == "" || out.toolCalls[k].ID == tc.ID {
+						key = k
+					}
+					break
+				}
+			}
+		case tc.ID == "" || tc.ID == out.toolCalls[lastKey].ID:
+			key = lastKey
+		}
+	}
+	acc, ok := out.toolCalls[key]
+	if !ok {
+		acc = &ccToolCallAcc{index: -1}
+		if tc.Index != nil {
+			acc.index = *tc.Index
+		}
+		out.toolCalls[key] = acc
+		out.toolCallOrder = append(out.toolCallOrder, key)
+	}
+	return acc
 }
 
 // runStream sends the request and reads the response to the end. It retries
@@ -814,9 +872,11 @@ func (t *chatCompatTurn) streamAttempt(ctx context.Context, req ccRequest, start
 		if errors.Is(recvErr, errStreamDone) {
 			break
 		}
-		if errors.Is(recvErr, io.EOF) {
+		if errors.Is(recvErr, io.EOF) || errors.Is(recvErr, io.ErrUnexpectedEOF) {
 			// Some servers close the stream without the [DONE] marker after
 			// the last chunk. A stream that has a finish reason is complete.
+			// A connection that closes in the middle of a response gives
+			// io.ErrUnexpectedEOF, which is the same cut.
 			if out.finishReason == "" {
 				err = &ended
 			}
@@ -862,19 +922,7 @@ func (t *chatCompatTurn) streamAttempt(ctx context.Context, req ccRequest, start
 		}
 
 		for _, tc := range delta.ToolCalls {
-			idx := len(out.toolCallOrder)
-			if tc.Index != nil {
-				idx = *tc.Index
-			} else if tc.ID == "" && len(out.toolCallOrder) > 0 {
-				// A delta without index and ID continues the last call.
-				idx = out.toolCallOrder[len(out.toolCallOrder)-1]
-			}
-			acc, ok := out.toolCalls[idx]
-			if !ok {
-				acc = &ccToolCallAcc{}
-				out.toolCalls[idx] = acc
-				out.toolCallOrder = append(out.toolCallOrder, idx)
-			}
+			acc := out.toolCallFor(tc)
 			if tc.ID != "" {
 				acc.ID = tc.ID
 			}
@@ -956,9 +1004,10 @@ func (t *chatCompatTurn) nextStreaming(ctx context.Context, start time.Time, col
 
 	toolCalls := make([]ToolCall, 0, len(result.toolCallOrder))
 	nativeCalls := make([]ccToolCall, 0, len(result.toolCallOrder))
-	for _, idx := range result.toolCallOrder {
+	for i, idx := range result.toolCallOrder {
 		acc := result.toolCalls[idx]
-		args := acc.Arguments.String()
+		id, args := t.normalizeToolCall(i, acc.ID, acc.Arguments.String())
+		acc.ID = id
 		toolCalls = append(toolCalls, ToolCall{ID: acc.ID, Name: acc.Name, Arguments: args})
 		nativeCalls = append(nativeCalls, ccToolCall{
 			ID:       acc.ID,

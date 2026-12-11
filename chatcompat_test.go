@@ -345,6 +345,103 @@ var _ = Describe("Chat Completions engine", func() {
 	})
 })
 
+var _ = Describe("Chat Completions engine edge cases", func() {
+	fastBackoff := WithRetryBackoff(BackoffFunc(func(int, time.Duration, bool) time.Duration {
+		return time.Millisecond
+	}))
+	noop := WithStreamingFunc(func(context.Context, StreamingEvent) error { return nil })
+
+	newModel := func(responses ...http.HandlerFunc) (*chatCompatModel, *ccRecorder) {
+		rec := &ccRecorder{responses: responses}
+		srv := httptest.NewServer(http.HandlerFunc(rec.handler))
+		DeferCleanup(srv.Close)
+		m := newChatCompatModel(discardLogger(), NewNoopMetrics(), chatCompatConfig{
+			provider: "test-compat",
+			baseURL:  srv.URL,
+			creds:    StaticCredentials("secret"),
+		}, "m1", nil, fixedModelInfo(ModelInfo{}))
+		return m, rec
+	}
+	user := WithMessages(NewMessage(RoleUser, NewTextPart("hi")))
+
+	It("keeps a last chunk that has no blank line before [DONE]", func() {
+		m, _ := newModel(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			writeSSE(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1}}\ndata: [DONE]\n\n")
+		})
+		s, err := m.newSession(context.Background(), user, noop)
+		Expect(err).NotTo(HaveOccurred())
+		info, _, err := s.Step(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(info.Output.StopReason).To(Equal(StopReasonMaxTokens))
+		Expect(info.Output.Usage.OutputTokens).To(Equal(int64(1)))
+	})
+
+	It("retries a connection that closes in the middle of a chunk", func() {
+		m, rec := newModel(
+			func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Content-Length", "1000")
+				_, _ = io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n\n")
+			},
+			sseResponse(`data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}`, `data: [DONE]`))
+		result, err := m.GenerateContent(context.Background(), user, noop, fastBackoff)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result).To(Equal(TextResult{Text: "ok"}))
+		Expect(rec.count()).To(Equal(2))
+	})
+
+	It("retries an error in the stream that has an HTTP status as its code", func() {
+		m, rec := newModel(
+			sseResponse(`data: {"error":{"message":"busy","code":503}}`),
+			sseResponse(`data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}`, `data: [DONE]`))
+		result, err := m.GenerateContent(context.Background(), user, noop, fastBackoff)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result).To(Equal(TextResult{Text: "ok"}))
+		Expect(rec.count()).To(Equal(2))
+	})
+
+	Describe("streamed tool calls", func() {
+		calls := func(events ...string) []ToolCall {
+			m, _ := newModel(sseResponse(append(events, `data: [DONE]`)...))
+			s, err := m.newSession(context.Background(), user, noop,
+				WithTools(NewToolDef[*condArgs, string](plainTool{name: "a"}), NewToolDef[*condArgs, string](plainTool{name: "b"})))
+			Expect(err).NotTo(HaveOccurred())
+			plan, _, err := s.StepPlan(context.Background())
+			Expect(err).NotTo(HaveOccurred())
+			return plan.ToolCalls
+		}
+
+		It("separates calls that share index 0 but have other IDs", func() {
+			got := calls(
+				`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"a","arguments":"{}"}}]}}]}`,
+				`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c2","function":{"name":"b","arguments":"{\"x\":1}"}}]},"finish_reason":"tool_calls"}]}`,
+			)
+			Expect(got).To(Equal([]ToolCall{
+				{ID: "c1", Name: "a", Arguments: "{}"},
+				{ID: "c2", Name: "b", Arguments: `{"x":1}`},
+			}))
+		})
+
+		It("continues a call that repeats its ID without an index", func() {
+			got := calls(
+				`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"id":"c1","function":{"name":"a","arguments":"{\"x\":"}}]}}]}`,
+				`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"id":"c1","function":{"arguments":"1}"}}]},"finish_reason":"tool_calls"}]}`,
+			)
+			Expect(got).To(Equal([]ToolCall{{ID: "c1", Name: "a", Arguments: `{"x":1}`}}))
+		})
+
+		It("gives an ID and empty JSON arguments to a call without them", func() {
+			got := calls(
+				`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"a"}}]},"finish_reason":"tool_calls"}]}`,
+			)
+			Expect(got).To(HaveLen(1))
+			Expect(got[0].ID).NotTo(BeEmpty())
+			Expect(got[0].Arguments).To(Equal("{}"))
+		})
+	})
+})
+
 var _ = Describe("Chat Completions wire format", func() {
 	It("splits content chunks into text and thinking", func() {
 		var msg ccRespMessage

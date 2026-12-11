@@ -2,6 +2,7 @@ package llms
 
 import (
 	"log/slog"
+	"strconv"
 	"strings"
 )
 
@@ -168,6 +169,16 @@ func genericErrorClass(e *ccAPIError) ccErrorClass {
 		return ccErrorPolicy
 	}
 	if e.StatusCode == 0 {
+		// Gateways often send the HTTP status as the code of an error in a
+		// stream.
+		if status, err := strconv.Atoi(code); err == nil {
+			if isUnavailableStatusCode(status) {
+				return ccErrorUnavailable
+			}
+			if isInvalidRequestStatusCode(status) {
+				return ccErrorInvalid
+			}
+		}
 		switch code {
 		case "rate_limit_exceeded", "server_is_overloaded", "overloaded", "server_error", "internal_error", "service_unavailable":
 			return ccErrorUnavailable
