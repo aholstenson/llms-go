@@ -61,6 +61,11 @@ type chatDialect struct {
 	streamUsage bool
 	// toolMessageName sends the tool name on tool messages.
 	toolMessageName bool
+	// toolCallID changes each tool call ID when a request is written, for
+	// a provider that accepts only IDs of its own form. It must be
+	// deterministic, so that a tool call and its tool message keep the same
+	// ID. Nil sends the IDs unchanged.
+	toolCallID func(id string) string
 
 	// reasoning writes the reasoning decision into the request. Nil uses
 	// effortReasoning.

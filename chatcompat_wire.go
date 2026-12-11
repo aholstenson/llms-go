@@ -34,11 +34,19 @@ type ccRequest struct {
 	StreamOptions   *ccStreamOptions  `json:"stream_options,omitempty"`
 
 	Extra map[string]any `json:"-"`
+
+	// toolCallID, when it is set, changes each tool call ID in the
+	// messages when the request is written (see chatDialect.toolCallID).
+	// The history in Messages is not changed.
+	toolCallID func(id string) string
 }
 
 // MarshalJSON writes the request with its Extra fields at the top level. A
 // standard field wins over an Extra field with the same name.
 func (r ccRequest) MarshalJSON() ([]byte, error) {
+	if r.toolCallID != nil {
+		r.Messages = mapToolCallIDs(r.Messages, r.toolCallID)
+	}
 	type plain ccRequest
 	data, err := json.Marshal(plain(r))
 	if err != nil || len(r.Extra) == 0 {
@@ -59,6 +67,29 @@ func (r ccRequest) MarshalJSON() ([]byte, error) {
 		fields[key] = encoded
 	}
 	return json.Marshal(fields)
+}
+
+// mapToolCallIDs returns a copy of messages with each tool call ID changed
+// by fn. The messages and tool calls in the argument are not changed.
+func mapToolCallIDs(messages []ccMessage, fn func(string) string) []ccMessage {
+	out := make([]ccMessage, len(messages))
+	for i, msg := range messages {
+		if msg.ToolCallID != "" {
+			msg.ToolCallID = fn(msg.ToolCallID)
+		}
+		if len(msg.ToolCalls) > 0 {
+			calls := make([]ccToolCall, len(msg.ToolCalls))
+			for j, call := range msg.ToolCalls {
+				if call.ID != "" {
+					call.ID = fn(call.ID)
+				}
+				calls[j] = call
+			}
+			msg.ToolCalls = calls
+		}
+		out[i] = msg
+	}
+	return out
 }
 
 // setExtra sets a provider-specific top-level request field.
@@ -91,12 +122,15 @@ type ccMessage struct {
 	Name             string       `json:"name,omitempty"`
 }
 
-// ccContentPart is one part of a multi-part user message.
+// ccContentPart is one part of a multi-part user message. DocumentURL and
+// DocumentName are the document_url form of a PDF that Mistral uses.
 type ccContentPart struct {
-	Type     string      `json:"type"`
-	Text     string      `json:"text,omitempty"`
-	ImageURL *ccImageURL `json:"image_url,omitempty"`
-	File     *ccFile     `json:"file,omitempty"`
+	Type         string      `json:"type"`
+	Text         string      `json:"text,omitempty"`
+	ImageURL     *ccImageURL `json:"image_url,omitempty"`
+	File         *ccFile     `json:"file,omitempty"`
+	DocumentURL  string      `json:"document_url,omitempty"`
+	DocumentName string      `json:"document_name,omitempty"`
 }
 
 type ccImageURL struct {
@@ -200,6 +234,10 @@ type ccRespMessage struct {
 	// Thinking is the reasoning text: reasoning_content, reasoning, or the
 	// thinking chunks of Content.
 	Thinking string `json:"-"`
+	// ThinkingSignature is the signature of the thinking chunks of
+	// Content. When more than one chunk has a signature, it is the last
+	// one.
+	ThinkingSignature string `json:"-"`
 }
 
 // UnmarshalJSON reads the message and splits its content. Content is a
@@ -210,11 +248,12 @@ func (m *ccRespMessage) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*plain)(m)); err != nil {
 		return err
 	}
-	text, thinking, err := splitContent(m.Content)
+	text, thinking, signature, err := splitContent(m.Content)
 	if err != nil {
 		return err
 	}
 	m.Text = text
+	m.ThinkingSignature = signature
 	m.Thinking = m.ReasoningContent
 	if m.Thinking == "" {
 		m.Thinking = m.Reasoning
@@ -224,25 +263,29 @@ func (m *ccRespMessage) UnmarshalJSON(data []byte) error {
 }
 
 // ccContentChunk is one chunk of an array-valued content field. A thinking
-// chunk holds its text in nested chunks.
+// chunk holds its text in nested chunks, and can have a signature that the
+// provider uses to check the reasoning when it is sent back.
 type ccContentChunk struct {
-	Type     string           `json:"type"`
-	Text     string           `json:"text"`
-	Thinking []ccContentChunk `json:"thinking"`
+	Type      string           `json:"type"`
+	Text      string           `json:"text"`
+	Thinking  []ccContentChunk `json:"thinking"`
+	Signature string           `json:"signature"`
 }
 
-func splitContent(raw json.RawMessage) (text, thinking string, err error) {
+// splitContent splits a content field into its visible text, its thinking
+// text, and the last signature of its thinking chunks.
+func splitContent(raw json.RawMessage) (text, thinking, signature string, err error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return "", "", nil
+		return "", "", "", nil
 	}
 	if trimmed[0] == '"' {
 		err = json.Unmarshal(trimmed, &text)
-		return text, "", err
+		return text, "", "", err
 	}
 	var chunks []ccContentChunk
 	if err := json.Unmarshal(trimmed, &chunks); err != nil {
-		return "", "", fmt.Errorf("decoding message content: %w", err)
+		return "", "", "", fmt.Errorf("decoding message content: %w", err)
 	}
 	var t, th strings.Builder
 	for _, c := range chunks {
@@ -253,9 +296,12 @@ func splitContent(raw json.RawMessage) (text, thinking string, err error) {
 			for _, inner := range c.Thinking {
 				th.WriteString(inner.Text)
 			}
+			if c.Signature != "" {
+				signature = c.Signature
+			}
 		}
 	}
-	return t.String(), th.String(), nil
+	return t.String(), th.String(), signature, nil
 }
 
 // ccUsage is the token usage of a response. prompt_tokens includes the cached

@@ -62,6 +62,7 @@ var builtinChatProviders = map[string]chatProviderSpec{
 	"deepseek": {baseURL: "https://api.deepseek.com", dialect: deepseekDialect},
 	"zai":      {baseURL: "https://api.z.ai/api/paas/v4", dialect: zaiDialect},
 	"zhipuai":  {baseURL: "https://open.bigmodel.cn/api/paas/v4", dialect: zaiDialect},
+	"mistral":  {baseURL: "https://api.mistral.ai/v1", dialect: mistralDialect},
 }
 
 // ProviderConfig describes a provider that serves the OpenAI Chat Completions

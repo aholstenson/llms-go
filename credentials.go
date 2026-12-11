@@ -87,6 +87,7 @@ var credentialEnvVars = map[string][]string{
 	"deepseek":   {"DEEPSEEK_API_KEY"},
 	"zai":        {"ZAI_API_KEY", "ZHIPU_API_KEY"},
 	"zhipuai":    {"ZHIPU_API_KEY"},
+	"mistral":    {"MISTRAL_API_KEY"},
 }
 
 // EnvCredentials reads provider API keys from environment variables and is the
@@ -99,6 +100,7 @@ var credentialEnvVars = map[string][]string{
 //	deepseek    DEEPSEEK_API_KEY
 //	zai         ZAI_API_KEY, falling back to ZHIPU_API_KEY
 //	zhipuai     ZHIPU_API_KEY
+//	mistral     MISTRAL_API_KEY
 //
 // Because a source is consulted on every outbound request, resolved keys are
 // memoized per provider — the process environment is read once per provider

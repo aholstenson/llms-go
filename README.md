@@ -4,16 +4,16 @@ A Go library for building LLM-powered applications with a single, unified API
 across providers.
 
 Write your code once against one `Model` interface and run it on Anthropic,
-OpenAI, Google (Gemini), OpenRouter, DeepSeek, or any OpenAI-compatible
-provider. A `Manager` handles model registration, aliases, and
+OpenAI, Google (Gemini), OpenRouter, DeepSeek, Mistral, Z.ai, or any
+OpenAI-compatible provider. A `Manager` handles model registration, aliases, and
 environment-variable overrides so you can swap models without touching
 application code.
 
 ## Features
 
 - **Multiple providers** — Anthropic, OpenAI, Google Gemini, OpenRouter,
-  DeepSeek, the OpenAI-compatible providers on models.dev, and your own
-  endpoints behind one interface.
+  DeepSeek, Mistral, Z.ai, the OpenAI-compatible providers on models.dev, and
+  your own endpoints behind one interface.
 - **Typed structured output** — get strongly-typed Go values back via
   generics; JSON schemas are derived automatically from your types.
 - **Streaming** — stream text, thinking and reasoning tokens, and incrementally
@@ -52,7 +52,8 @@ import llms "github.com/aholstenson/llms-go"
 Models are resolved through a `Manager` using fully-qualified
 `provider/model` names (for example, `anthropic/claude-sonnet-4-5`). By default, API
 keys are read from environment variables: `ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `ZAI_API_KEY`, or
+`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`,
+`ZAI_API_KEY`, or
 `GEMINI_API_KEY` (also accepts `GOOGLE_API_KEY`). Z.ai and Zhipu also accept
 `ZHIPU_API_KEY`. See [Credentials](#credentials) to supply them yourself.
 
@@ -94,8 +95,8 @@ Models of other providers go through one engine for the OpenAI Chat
 Completions API. You can use them in three ways.
 
 **Built-in providers** have tuned support for their reasoning controls,
-structured output and error codes: `deepseek`, `zai` (Z.ai) and `zhipuai`
-(Zhipu, the same API in China).
+structured output and error codes: `deepseek`, `mistral`, `zai` (Z.ai) and
+`zhipuai` (Zhipu, the same API in China).
 
 **Catalog providers** are the OpenAI-compatible providers that
 [models.dev](https://models.dev) lists with a fixed base URL, for example
@@ -220,6 +221,7 @@ base64 encoding.
 | Google     | inline data, name in a label   | inline data, name in a label      | 3600 images, 50 MB and 1000 pages per PDF |
 | OpenRouter | `image_url`, name in a label   | `file` part, name as the file name | not documented                          |
 | DeepSeek   | `image_url`, name in a label   | not supported                     | 600 images                              |
+| Mistral    | `image_url`, name in a label   | `document_url`, name as the document name | 10 MB, 10000 px, 8 images, 50 MB and 1000 pages per PDF |
 | Z.ai       | `image_url`, name in a label   | `file` part, name as the file name | 5 MB, 6000 px, JPEG and PNG, 50 MB per file |
 
 A label is a text part such as `File "chart.png":` just before the file.
@@ -407,6 +409,7 @@ provider:
 | Google | A chunk with a finish reason, or a blocked prompt |
 | OpenRouter | A chunk with a finish reason |
 | DeepSeek | A chunk with a finish reason |
+| Mistral | A chunk with a finish reason |
 | Z.ai | A chunk with a finish reason |
 
 A stream that ends early is a transient failure, like a stall. It is reported

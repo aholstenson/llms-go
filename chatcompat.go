@@ -111,7 +111,7 @@ func (m *chatCompatModel) newSession(ctx context.Context, options ...GenerateOpt
 	}
 
 	systemPrompt := opts.SystemPrompt
-	req := ccRequest{Model: m.model}
+	req := ccRequest{Model: m.model, toolCallID: m.dialect.toolCallID}
 
 	if opts.ResponseSchema != nil {
 		schema, err := responseSchemaJSON(opts.ResponseSchema)
@@ -601,7 +601,7 @@ func (t *chatCompatTurn) nextNonStreaming(ctx context.Context, start time.Time, 
 
 	var thinking []ThinkingBlock
 	if message.Thinking != "" {
-		thinking = append(thinking, ThinkingBlock{Text: message.Thinking})
+		thinking = append(thinking, ThinkingBlock{Text: message.Thinking, Signature: message.ThinkingSignature})
 	}
 	t.assistantMsg = m.assistantMessage(message.Text, thinking, nativeCalls)
 
@@ -660,12 +660,14 @@ type ccToolCallAcc struct {
 // are failures of the turn, not of the connection, so they travel beside the
 // transport error.
 type ccStreamResult struct {
-	text          string
-	thinking      string
-	toolCalls     map[int]*ccToolCallAcc
-	toolCallOrder []int
-	finishReason  string
-	usage         *ccUsage
+	text     string
+	thinking string
+	// thinkingSignature is the last signature of the thinking chunks.
+	thinkingSignature string
+	toolCalls         map[int]*ccToolCallAcc
+	toolCallOrder     []int
+	finishReason      string
+	usage             *ccUsage
 	// handling is true when a streaming callback failed, so the rest of the
 	// stream was ignored.
 	handling bool
@@ -844,6 +846,11 @@ func (t *chatCompatTurn) streamAttempt(ctx context.Context, req ccRequest, start
 			thinking.WriteString(delta.Thinking)
 			t.emitThinking(ctx, &out, delta.Thinking, streamingEmitted)
 		}
+		// A signature is not text that streams in parts: the last one
+		// that arrives is kept.
+		if delta.ThinkingSignature != "" {
+			out.thinkingSignature = delta.ThinkingSignature
+		}
 
 		if delta.Text != "" {
 			if !*hasRecordedFirstToken {
@@ -962,7 +969,7 @@ func (t *chatCompatTurn) nextStreaming(ctx context.Context, start time.Time, col
 
 	var thinking []ThinkingBlock
 	if result.thinking != "" {
-		thinking = append(thinking, ThinkingBlock{Text: result.thinking})
+		thinking = append(thinking, ThinkingBlock{Text: result.thinking, Signature: result.thinkingSignature})
 	}
 	t.assistantMsg = m.assistantMessage(result.text, thinking, nativeCalls)
 

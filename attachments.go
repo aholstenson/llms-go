@@ -428,6 +428,7 @@ func base64Limit(limit int64) int64 {
 //   - DeepSeek: api-docs.deepseek.com/guides/vision (checked 2026-12).
 //   - Z.ai: docs.z.ai/guides/llm/glm-5.4 and the chat completion API
 //     reference (checked 2026-12).
+//   - Mistral: docs.mistral.ai vision and document QnA (checked 2026-12).
 func defaultInputLimits(provider string, context int) (ImageLimits, PDFLimits) {
 	switch provider {
 	case "anthropic":
@@ -479,6 +480,16 @@ func defaultInputLimits(provider string, context int) (ImageLimits, PDFLimits) {
 			MaxBytes: 50 * megabyte,
 			MaxPages: 1000,
 		}
+	case "mistral":
+		// Up to 8 images of at most 10 MB each, at most 10000x10000 px.
+		// PDFs: at most 50 MB and 1000 pages.
+		return ImageLimits{
+			MediaTypes: []string{"image/png", "image/jpeg", "image/webp", "image/gif"},
+			MaxBytes:   10 * megabyte,
+			MaxWidth:   10000,
+			MaxHeight:  10000,
+			MaxCount:   8,
+		}, PDFLimits{MaxBytes: 50 * megabyte, MaxPages: 1000}
 	case "zai", "zhipuai":
 		// Each image under 5 MB and at most 6000x6000 px, JPEG or PNG only.
 		// Files up to 50 MB each.
