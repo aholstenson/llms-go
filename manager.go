@@ -26,6 +26,9 @@ type Manager struct {
 	// providers are the Chat Completions providers registered with
 	// RegisterProvider.
 	providers map[string]chatProviderSpec
+	// providersGen changes on each RegisterProvider, so GetModel does not
+	// cache a model that it built from an older registration.
+	providersGen uint64
 }
 
 // ManagerOption configures a Manager during construction.
@@ -211,6 +214,7 @@ func (m *Manager) GetModel(ctx context.Context, name string) (Model, error) {
 
 	modelName := resolved[slashIdx+1:]
 	modelProvider := resolved[:slashIdx]
+	gen := m.providersGen
 	var chatSpec chatProviderSpec
 	isChatProvider := false
 	if !slices.Contains(nativeProviders, modelProvider) {
@@ -273,6 +277,11 @@ func (m *Manager) GetModel(ctx context.Context, name string) (Model, error) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.providersGen != gen {
+		// A provider was registered while the model was built. The model
+		// can use the old configuration, so it is returned but not cached.
+		return model, nil
+	}
 	if existing, ok := m.models[resolved]; ok {
 		// Another goroutine built the same model while we were constructing
 		// ours; discard ours and return the winner.

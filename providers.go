@@ -51,6 +51,11 @@ type chatProviderSpec struct {
 	// server. The credential source is still asked, and a key it gives is
 	// sent.
 	noAPIKey bool
+	// envFirst reads envVars before the credential source asks for a key.
+	// It is set when RegisterProvider is given APIKeyEnv, so a provider that
+	// has the name of a known provider (for example "deepseek" behind a
+	// proxy) does not get the known provider's key.
+	envFirst bool
 	// modelInfoFrom is the provider whose model info is used when the
 	// provider's own entry for a model is missing.
 	modelInfoFrom string
@@ -75,10 +80,15 @@ type ProviderConfig struct {
 	// BaseURL + "/chat/completions". It is required.
 	BaseURL string
 	// APIKeyEnv lists the environment variables that hold the API key, in
-	// priority order. They are read when the Manager's credential source has
-	// no key for the provider. When it is empty, <NAME>_API_KEY is read, with
-	// the provider name in upper case and other characters than letters and
-	// digits changed to "_".
+	// priority order. When it is set, these variables are read first, and
+	// the Manager's credential source is asked only when none is set. When
+	// it is empty, the credential source is asked first, then
+	// <NAME>_API_KEY is read, with the provider name in upper case and other
+	// characters than letters and digits changed to "_".
+	//
+	// Set APIKeyEnv when you register a known name, such as "deepseek",
+	// for another endpoint. Otherwise the default credential source sends
+	// the known provider's key (DEEPSEEK_API_KEY) to that endpoint.
 	APIKeyEnv []string
 	// NoAPIKey marks an endpoint that needs no API key, such as a local
 	// server. A key from the credential source or from APIKeyEnv is still
@@ -121,6 +131,7 @@ func (m *Manager) RegisterProvider(name string, cfg ProviderConfig) error {
 	spec := chatProviderSpec{
 		baseURL:       cfg.BaseURL,
 		envVars:       slices.Clone(cfg.APIKeyEnv),
+		envFirst:      len(cfg.APIKeyEnv) > 0,
 		noAPIKey:      cfg.NoAPIKey,
 		modelInfoFrom: cfg.ModelInfoFrom,
 	}
@@ -140,6 +151,7 @@ func (m *Manager) RegisterProvider(name string, cfg ProviderConfig) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.providers[name] = spec
+	m.providersGen++
 	prefix := name + "/"
 	for key := range m.models {
 		if strings.HasPrefix(key, prefix) {
@@ -287,6 +299,11 @@ func (s chatProviderSpec) credentials(source CredentialSource) CredentialSource 
 	}
 	env := &EnvCredentials{}
 	return CredentialFunc(func(ctx context.Context, provider string) (Credential, error) {
+		if s.envFirst {
+			if key, ok := env.lookup(provider, s.envVars); ok {
+				return Credential{APIKey: key}, nil
+			}
+		}
 		cred, err := source.Credential(ctx, provider)
 		if err == nil || !errors.Is(err, ErrNoCredentials) {
 			return cred, err

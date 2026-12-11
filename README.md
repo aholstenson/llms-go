@@ -50,12 +50,12 @@ import llms "github.com/aholstenson/llms-go"
 ## Quick start
 
 Models are resolved through a `Manager` using fully-qualified
-`provider/model` names (for example, `anthropic/claude-sonnet-4-5`). By default, API
-keys are read from environment variables: `ANTHROPIC_API_KEY`,
+`provider/model` names (for example, `anthropic/claude-sonnet-4-5`). By
+default, API keys are read from environment variables: `ANTHROPIC_API_KEY`,
 `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`,
-`ZAI_API_KEY`, or
-`GEMINI_API_KEY` (also accepts `GOOGLE_API_KEY`). Z.ai and Zhipu also accept
-`ZHIPU_API_KEY`. See [Credentials](#credentials) to supply them yourself.
+`ZAI_API_KEY` (also accepts `ZHIPU_API_KEY`), or `GEMINI_API_KEY` (also
+accepts `GOOGLE_API_KEY`). See [Other providers](#other-providers) for the
+rest, and [Credentials](#credentials) to supply keys yourself.
 
 The following example initializes a manager and generates text:
 
@@ -125,10 +125,12 @@ err := manager.RegisterProvider("local", llms.ProviderConfig{
 model, err := manager.GetModel(ctx, "local/deepseek-v4-pro")
 ```
 
-Without `NoAPIKey`, the key is read from the credential source, then from
-`APIKeyEnv`, then from `<NAME>_API_KEY`. A registered provider wins over a
+The key is read from `APIKeyEnv` when you set it, else from the credential
+source, then from `<NAME>_API_KEY`. `NoAPIKey` sends no key when none is
+found. A registered provider wins over a
 catalog provider of the same name. If you register a built-in name, such as
-`deepseek` behind a proxy, the tuned support stays. A model without model data
+`deepseek` behind a proxy, the tuned support stays; set `APIKeyEnv`, or the
+proxy gets your `DEEPSEEK_API_KEY`. A model without model data
 is treated permissively and has no price; add data with `RegisterModelInfo`.
 
 The generic engine sends reasoning as `reasoning_effort`, a response schema as

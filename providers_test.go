@@ -167,6 +167,16 @@ var _ = Describe("Chat Completions providers", func() {
 			Expect(known).To(BeFalse())
 		})
 
+		It("reads APIKeyEnv before the credential source", func() {
+			GinkgoT().Setenv("PROXY_KEY", "proxy-key")
+			m := newManager(StaticCredentials("deepseek-key"))
+			Expect(m.RegisterProvider("deepseek", ProviderConfig{BaseURL: srv.URL + "/v1", APIKeyEnv: []string{"PROXY_KEY"}})).To(Succeed())
+			model, err := m.GetModel(context.Background(), "deepseek/deepseek-v4-pro")
+			Expect(err).NotTo(HaveOccurred())
+			generate(model)
+			Expect(authHeaders).To(Equal([]string{"Bearer proxy-key"}))
+		})
+
 		It("keeps the dialect of a built-in provider", func() {
 			m := newManager(StaticCredentials("k"))
 			Expect(m.RegisterProvider("deepseek", ProviderConfig{BaseURL: srv.URL + "/v1"})).To(Succeed())
