@@ -85,6 +85,8 @@ var credentialEnvVars = map[string][]string{
 	"openrouter": {"OPENROUTER_API_KEY"},
 	"google":     {"GEMINI_API_KEY", "GOOGLE_API_KEY"},
 	"deepseek":   {"DEEPSEEK_API_KEY"},
+	"zai":        {"ZAI_API_KEY", "ZHIPU_API_KEY"},
+	"zhipuai":    {"ZHIPU_API_KEY"},
 }
 
 // EnvCredentials reads provider API keys from environment variables and is the
@@ -95,6 +97,8 @@ var credentialEnvVars = map[string][]string{
 //	openrouter  OPENROUTER_API_KEY
 //	google      GEMINI_API_KEY, falling back to GOOGLE_API_KEY
 //	deepseek    DEEPSEEK_API_KEY
+//	zai         ZAI_API_KEY, falling back to ZHIPU_API_KEY
+//	zhipuai     ZHIPU_API_KEY
 //
 // Because a source is consulted on every outbound request, resolved keys are
 // memoized per provider — the process environment is read once per provider

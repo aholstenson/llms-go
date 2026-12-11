@@ -16,7 +16,7 @@ const APIURL = "https://models.dev/api.json"
 // Providers is the set of models.dev providers that the llms package
 // supports with their own code. Filter also keeps the catalog providers (see
 // IsCatalogProvider) and drops all other providers.
-var Providers = []string{"anthropic", "openai", "google", "openrouter", "deepseek"}
+var Providers = []string{"anthropic", "openai", "google", "openrouter", "deepseek", "zai", "zhipuai"}
 
 // ChatCompatibleNPM is the models.dev package name of providers that serve
 // the OpenAI Chat Completions API.

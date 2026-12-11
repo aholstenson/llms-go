@@ -52,8 +52,9 @@ import llms "github.com/aholstenson/llms-go"
 Models are resolved through a `Manager` using fully-qualified
 `provider/model` names (for example, `anthropic/claude-sonnet-4-5`). By default, API
 keys are read from environment variables: `ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, or `GEMINI_API_KEY` (also accepts
-`GOOGLE_API_KEY`). See [Credentials](#credentials) to supply them yourself.
+`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `ZAI_API_KEY`, or
+`GEMINI_API_KEY` (also accepts `GOOGLE_API_KEY`). Z.ai and Zhipu also accept
+`ZHIPU_API_KEY`. See [Credentials](#credentials) to supply them yourself.
 
 The following example initializes a manager and generates text:
 
@@ -93,7 +94,8 @@ Models of other providers go through one engine for the OpenAI Chat
 Completions API. You can use them in three ways.
 
 **Built-in providers** have tuned support for their reasoning controls,
-structured output and error codes: `deepseek`.
+structured output and error codes: `deepseek`, `zai` (Z.ai) and `zhipuai`
+(Zhipu, the same API in China).
 
 **Catalog providers** are the OpenAI-compatible providers that
 [models.dev](https://models.dev) lists with a fixed base URL, for example
@@ -218,6 +220,7 @@ base64 encoding.
 | Google     | inline data, name in a label   | inline data, name in a label      | 3600 images, 50 MB and 1000 pages per PDF |
 | OpenRouter | `image_url`, name in a label   | `file` part, name as the file name | not documented                          |
 | DeepSeek   | `image_url`, name in a label   | not supported                     | 600 images                              |
+| Z.ai       | `image_url`, name in a label   | `file` part, name as the file name | 5 MB, 6000 px, JPEG and PNG, 50 MB per file |
 
 A label is a text part such as `File "chart.png":` just before the file.
 
@@ -404,6 +407,7 @@ provider:
 | Google | A chunk with a finish reason, or a blocked prompt |
 | OpenRouter | A chunk with a finish reason |
 | DeepSeek | A chunk with a finish reason |
+| Z.ai | A chunk with a finish reason |
 
 A stream that ends early is a transient failure, like a stall. It is reported
 through `WithRetryNotify`, retried while nothing has reached your callbacks,
@@ -501,6 +505,7 @@ a `*ContentPolicyError` for every provider:
 | Google | A blocked prompt (`promptFeedback.blockReason`), and the finish reasons `SAFETY`, `PROHIBITED_CONTENT`, `BLOCKLIST`, `SPII`, `IMAGE_SAFETY`, `IMAGE_PROHIBITED_CONTENT` |
 | OpenRouter | Finish reason `content_filter`, finish reason `error` with a policy reason from the upstream provider, moderation errors (status 403), and policy errors from the upstream provider |
 | DeepSeek | Finish reason `content_filter`, and status 400 with the message `Content Exists Risk` |
+| Z.ai | Finish reason `sensitive`, and error code `1301` |
 
 A refusal that the model writes itself, such as an OpenAI refusal content
 part, is not a block: the turn completes, and `Session.Result` returns a

@@ -426,6 +426,8 @@ func base64Limit(limit int64) int64 {
 //   - Google: aistudio.google.com/docs/image-understanding and
 //     document-processing.
 //   - DeepSeek: api-docs.deepseek.com/guides/vision (checked 2026-12).
+//   - Z.ai: docs.z.ai/guides/llm/glm-5.4 and the chat completion API
+//     reference (checked 2026-12).
 func defaultInputLimits(provider string, context int) (ImageLimits, PDFLimits) {
 	switch provider {
 	case "anthropic":
@@ -477,6 +479,16 @@ func defaultInputLimits(provider string, context int) (ImageLimits, PDFLimits) {
 			MaxBytes: 50 * megabyte,
 			MaxPages: 1000,
 		}
+	case "zai", "zhipuai":
+		// Each image under 5 MB and at most 6000x6000 px, JPEG or PNG only.
+		// Files up to 50 MB each.
+		return ImageLimits{
+			MediaTypes: []string{"image/jpeg", "image/png"},
+			MaxBytes:   5 * megabyte,
+			MaxWidth:   6000,
+			MaxHeight:  6000,
+			MaxCount:   150,
+		}, PDFLimits{MaxBytes: 50 * megabyte}
 	case "deepseek":
 		// Up to 600 images in a request body of at most 48 MiB. PDFs work
 		// only through the Files API, which this package does not use.

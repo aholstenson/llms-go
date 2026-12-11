@@ -157,6 +157,10 @@ func canDisableReasoning(provider, id string, hasOptions, toggle, effortNone boo
 	switch vendor {
 	case "openai":
 		return false
+	case "zai", "zhipuai", "z-ai", "mistral", "mistralai":
+		// Z.ai GLM-5.3 and later and Mistral Large 4 list efforts but no
+		// toggle and no "none" tier. They refuse to turn reasoning off.
+		return false
 	case "google":
 		if caps.ReasoningBudget != nil && caps.ReasoningBudget.Min == 0 {
 			return true

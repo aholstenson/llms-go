@@ -60,6 +60,8 @@ type chatProviderSpec struct {
 // URLs are set here, not read from model data.
 var builtinChatProviders = map[string]chatProviderSpec{
 	"deepseek": {baseURL: "https://api.deepseek.com", dialect: deepseekDialect},
+	"zai":      {baseURL: "https://api.z.ai/api/paas/v4", dialect: zaiDialect},
+	"zhipuai":  {baseURL: "https://open.bigmodel.cn/api/paas/v4", dialect: zaiDialect},
 }
 
 // ProviderConfig describes a provider that serves the OpenAI Chat Completions

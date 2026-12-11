@@ -55,7 +55,14 @@ const sampleModelsDev = `{
     "openai/o3": {"reasoning": true,
       "reasoning_options": [{"type": "effort", "values": ["low", "medium", "high"]}]},
     "qwen/qwen3-max": {"reasoning": true,
-      "reasoning_options": [{"type": "effort", "values": ["low", "high"]}]}
+      "reasoning_options": [{"type": "effort", "values": ["low", "high"]}]},
+    "z-ai/glm-5.3": {"reasoning": true,
+      "reasoning_options": [{"type": "effort", "values": ["low", "high", "max"]}]}
+  }},
+  "zai": {"id": "zai", "models": {
+    "glm-5.3": {"reasoning": true,
+      "reasoning_options": [{"type": "effort", "values": ["low", "high", "max"]}]},
+    "glm-5.1": {"reasoning": true, "reasoning_options": [{"type": "toggle"}]}
   }}
 }`
 
@@ -104,6 +111,11 @@ func TestModelsDevReasoningControls(t *testing.T) {
 		{"openrouter/anthropic/claude-opus-5.5", lowToMax, nil, false, true},
 		{"openrouter/openai/o3", []Effort{EffortLow, EffortMedium, EffortHigh}, nil, false, true},
 		{"openrouter/qwen/qwen3-max", []Effort{EffortLow, EffortHigh}, nil, false, false},
+		// Z.ai and Mistral models with efforts but no toggle and no "none"
+		// tier always reason.
+		{"zai/glm-5.3", []Effort{EffortLow, EffortHigh, EffortMax}, nil, false, true},
+		{"zai/glm-5.1", nil, nil, false, false},
+		{"openrouter/z-ai/glm-5.3", []Effort{EffortLow, EffortHigh, EffortMax}, nil, false, true},
 	}
 	for _, tc := range cases {
 		c := infos[tc.key].Caps
