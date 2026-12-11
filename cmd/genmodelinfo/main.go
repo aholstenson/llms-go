@@ -6,11 +6,14 @@
 //	go run ./cmd/genmodelinfo -in api.json -o modelinfo_data.json.gz
 //
 // The output is models.dev's api.json reduced to the providers the llms
-// package supports, without model descriptions, minified and gzipped. It
+// package supports and the catalog providers (OpenAI-compatible providers
+// with a fixed base URL), without model descriptions, minified and gzipped. It
 // stays in the models.dev format, so the same data can also be given to
 // llms.LoadModelInfo or LLM_MODELS_FILE. The output is deterministic, so
-// equal input gives an equal file. A summary of added and removed models is
-// written to stderr for use in pull request descriptions.
+// equal input gives an equal file. A summary of added and removed models, and
+// of new, changed and removed provider endpoints, is written to stderr for use
+// in pull request descriptions. Review the endpoint changes: the llms package
+// sends API keys to these base URLs.
 package main
 
 import (
@@ -62,10 +65,11 @@ func run() error {
 	}
 
 	current := modelKeys(raw)
-	fmt.Fprintf(os.Stderr, "genmodelinfo: wrote %d models (data version %s, %d bytes) to %s\n",
-		len(current), modelsdev.Version(raw), len(compressed), *out)
+	fmt.Fprintf(os.Stderr, "genmodelinfo: wrote %d models of %d providers (data version %s, %d bytes) to %s\n",
+		len(current), len(raw), modelsdev.Version(raw), len(compressed), *out)
 	if previous != nil {
-		printDiff(previous, current)
+		printDiff(modelKeys(previous), current)
+		printEndpointDiff(previous, raw)
 	}
 	return nil
 }
@@ -97,9 +101,9 @@ func loadRaw(path string) ([]byte, error) {
 	return data, nil
 }
 
-// readPrevious returns the model keys of an earlier generated file, or nil
-// when there is none.
-func readPrevious(path string) []string {
+// readPrevious returns the data of an earlier generated file, or nil when
+// there is none.
+func readPrevious(path string) modelsdev.RawData {
 	data, err := os.ReadFile(path) //nolint:gosec
 	if err != nil {
 		return nil
@@ -108,18 +112,61 @@ func readPrevious(path string) []string {
 	if err != nil {
 		return nil
 	}
-	return modelKeys(raw)
+	return raw
 }
 
 func modelKeys(raw modelsdev.RawData) []string {
 	var keys []string
-	for _, provider := range modelsdev.Providers {
-		for id := range raw[provider].Models {
+	for provider, entry := range raw {
+		if !modelsdev.Supported(provider, entry) {
+			continue
+		}
+		for id := range entry.Models {
 			keys = append(keys, provider+"/"+id)
 		}
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// endpoints returns the base URL and the environment variables of each
+// catalog provider.
+func endpoints(raw modelsdev.RawData) map[string]string {
+	out := make(map[string]string)
+	for provider, entry := range raw {
+		if modelsdev.IsCatalogProvider(entry.NPM, entry.API) {
+			out[provider] = fmt.Sprintf("%s %v", entry.API, entry.Env)
+		}
+	}
+	return out
+}
+
+// printEndpointDiff writes the catalog providers whose endpoint is new,
+// changed or removed.
+func printEndpointDiff(previous, current modelsdev.RawData) {
+	before, after := endpoints(previous), endpoints(current)
+	names := make([]string, 0, len(before)+len(after))
+	for name := range after {
+		names = append(names, name)
+	}
+	for name := range before {
+		if _, ok := after[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		old, hadOld := before[name]
+		cur, hasCur := after[name]
+		switch {
+		case !hadOld:
+			fmt.Fprintf(os.Stderr, "  new endpoint:     %s %s\n", name, cur)
+		case !hasCur:
+			fmt.Fprintf(os.Stderr, "  removed endpoint: %s %s\n", name, old)
+		case old != cur:
+			fmt.Fprintf(os.Stderr, "  changed endpoint: %s %s -> %s\n", name, old, cur)
+		}
+	}
 }
 
 func printDiff(previous, current []string) {

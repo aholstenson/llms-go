@@ -11,8 +11,17 @@ type RawData map[string]RawProvider
 // RawProvider mirrors a single provider entry. Only the fields the llms
 // package consumes are modeled; unknown fields are ignored by encoding/json.
 type RawProvider struct {
-	ID     string              `json:"id"`
-	Name   string              `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// NPM is the AI SDK package that serves the provider. It names the wire
+	// protocol, for example ChatCompatibleNPM.
+	NPM string `json:"npm"`
+	// API is the base URL of the provider's API, when models.dev gives one.
+	// It can contain ${VAR} placeholders.
+	API string `json:"api"`
+	// Env lists the environment variables that hold the provider's
+	// credentials.
+	Env    []string            `json:"env"`
 	Models map[string]RawModel `json:"models"`
 }
 

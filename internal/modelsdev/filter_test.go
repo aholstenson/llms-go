@@ -116,3 +116,34 @@ func TestVersionIsNewestLastUpdated(t *testing.T) {
 		t.Errorf("Version = %q, want 2026-03-05 (unsupported providers ignored)", got)
 	}
 }
+
+func TestFilterKeepsCatalogProviders(t *testing.T) {
+	in := []byte(`{
+		"compat":{"id":"compat","npm":"@ai-sdk/openai-compatible","api":"https://api.compat.dev/v1","env":["COMPAT_API_KEY"],"models":{"m":{"id":"m","last_updated":"2030-01-01"}}},
+		"templated":{"id":"templated","npm":"@ai-sdk/openai-compatible","api":"https://${HOST}/v1","models":{"m":{"id":"m"}}},
+		"other":{"id":"other","npm":"@ai-sdk/other","api":"https://api.other.dev/v1","models":{"m":{"id":"m"}}}
+	}`)
+	filtered, err := modelsdev.Filter(in)
+	if err != nil {
+		t.Fatalf("Filter: %v", err)
+	}
+	raw, err := modelsdev.Parse(filtered)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	compat, ok := raw["compat"]
+	if !ok {
+		t.Fatal("expected the catalog provider to be kept")
+	}
+	if compat.API != "https://api.compat.dev/v1" || len(compat.Env) != 1 || compat.NPM != modelsdev.ChatCompatibleNPM {
+		t.Errorf("expected endpoint fields to be kept, got %+v", compat)
+	}
+	for _, dropped := range []string{"templated", "other"} {
+		if _, ok := raw[dropped]; ok {
+			t.Errorf("expected provider %q to be dropped", dropped)
+		}
+	}
+	if v := modelsdev.Version(raw); v != "2030-01-01" {
+		t.Errorf("Version = %q, want the catalog provider's date", v)
+	}
+}

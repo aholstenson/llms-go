@@ -51,6 +51,19 @@ type modelInfoRegistry struct {
 
 var modelInfos = &modelInfoRegistry{registered: make(map[string]ModelInfo)}
 
+// embeddedModelData returns the parsed embedded models.dev data. It is
+// parsed one time and shared by the model info registry and the provider
+// catalog. Callers must not change it.
+var embeddedModelData = sync.OnceValue(func() modelsdev.RawData {
+	raw, err := modelsdev.Parse(embeddedModelsDev)
+	if err != nil {
+		// The embedded data is generated and committed; a parse failure is
+		// a build-time mistake, not a runtime condition.
+		panic("llms: failed to parse embedded model info: " + err.Error())
+	}
+	return raw
+})
+
 // LookupModelInfo returns the ModelInfo for a fully qualified model name
 // (e.g. "anthropic/claude-haiku-4-5" or
 // "openrouter/google/gemini-2.5-flash-lite"). Entries from RegisterModelInfo
@@ -166,12 +179,7 @@ func (r *modelInfoRegistry) initialData() modelsdev.RawData {
 			slog.String("file", path), slog.Any("error", err))
 	}
 
-	raw, err := modelsdev.Parse(embeddedModelsDev)
-	if err != nil {
-		// The embedded data is generated and committed; a parse failure is
-		// a build-time mistake, not a runtime condition.
-		panic("llms: failed to parse embedded model info: " + err.Error())
-	}
+	raw := embeddedModelData()
 
 	if path, err := modelsDevCachePath(); err == nil {
 		if cached, err := readModelsDevFile(path); err == nil && modelsdev.Version(cached) > modelsdev.Version(raw) {
@@ -233,11 +241,13 @@ func writeModelsDevCache(filtered []byte) error {
 
 // modelInfoRef gives a model its current ModelInfo. A ref with a key reads
 // the registry on every call, so RegisterModelInfo, LoadModelInfo and
-// RefreshModelInfo apply to models that already exist. A ref without a key
-// returns its fixed ModelInfo.
+// RefreshModelInfo apply to models that already exist. When the key has no
+// entry, the fallback key is read (see ProviderConfig.ModelInfoFrom). A ref
+// without a key returns its fixed ModelInfo.
 type modelInfoRef struct {
-	key   string
-	fixed ModelInfo
+	key      string
+	fallback string
+	fixed    ModelInfo
 }
 
 // registeredModelInfo returns a ref that follows the registry entry for key.
@@ -265,6 +275,9 @@ func (r modelInfoRef) get() ModelInfo {
 	if r.key == "" {
 		return r.fixed
 	}
-	info, _ := LookupModelInfo(r.key)
+	info, ok := LookupModelInfo(r.key)
+	if !ok && r.fallback != "" {
+		info, _ = LookupModelInfo(r.fallback)
+	}
 	return info
 }

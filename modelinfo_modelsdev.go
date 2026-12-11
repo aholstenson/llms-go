@@ -29,8 +29,11 @@ const anthropicMinThinkingBudget = 1024
 // "openrouter/google/gemini-2.5-flash-lite").
 func modelInfoFromModelsDev(raw modelsdev.RawData) map[string]ModelInfo {
 	out := make(map[string]ModelInfo)
-	for _, provider := range modelsdev.Providers {
-		for id, model := range raw[provider].Models {
+	for provider, entry := range raw {
+		if !modelsdev.Supported(provider, entry) {
+			continue
+		}
+		for id, model := range entry.Models {
 			out[provider+"/"+id] = convertModelsDevModel(provider, id, model)
 		}
 	}

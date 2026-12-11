@@ -4,15 +4,16 @@ A Go library for building LLM-powered applications with a single, unified API
 across providers.
 
 Write your code once against one `Model` interface and run it on Anthropic,
-OpenAI, Google (Gemini), OpenRouter or DeepSeek. A `Manager` handles model registration,
-aliases, and environment-variable overrides so you can swap models without
-touching application code.
+OpenAI, Google (Gemini), OpenRouter, DeepSeek, or any OpenAI-compatible
+provider. A `Manager` handles model registration, aliases, and
+environment-variable overrides so you can swap models without touching
+application code.
 
 ## Features
 
-- **Multiple providers** — Anthropic, OpenAI, Google Gemini, OpenRouter and
-  DeepSeek
-  behind one interface.
+- **Multiple providers** — Anthropic, OpenAI, Google Gemini, OpenRouter,
+  DeepSeek, the OpenAI-compatible providers on models.dev, and your own
+  endpoints behind one interface.
 - **Typed structured output** — get strongly-typed Go values back via
   generics; JSON schemas are derived automatically from your types.
 - **Streaming** — stream text, thinking and reasoning tokens, and incrementally
@@ -85,6 +86,52 @@ deploy time without code changes:
 manager.RegisterAlias("fast", "anthropic/claude-haiku-4-5")
 model, _ := manager.GetModel(ctx, "fast") // or set LLM_MODEL_FAST=openai/gpt-4o
 ```
+
+## Other providers
+
+Models of other providers go through one engine for the OpenAI Chat
+Completions API. You can use them in three ways.
+
+**Built-in providers** have tuned support for their reasoning controls,
+structured output and error codes: `deepseek`.
+
+**Catalog providers** are the OpenAI-compatible providers that
+[models.dev](https://models.dev) lists with a fixed base URL, for example
+`berget`, `fireworks-ai`, `moonshotai` or `nebius`. Use the provider ID and
+the provider's own model ID:
+
+```go
+// Reads BERGET_API_KEY.
+model, err := manager.GetModel(ctx, "berget/zai-org/GLM-5.3-Flash")
+```
+
+The key is read from the variable that models.dev gives for the provider, or
+from `<PROVIDER>_API_KEY`. Pricing, limits and capabilities come from the same
+data. The endpoints come only from the data embedded in the build:
+`RefreshModelInfo`, `LoadModelInfo` and `LLM_MODELS_FILE` update model data,
+but they do not add or change endpoints.
+
+**Your own providers**, such as a local server or a gateway:
+
+```go
+err := manager.RegisterProvider("local", llms.ProviderConfig{
+    BaseURL:       "http://localhost:11434/v1",
+    NoAPIKey:      true,
+    ModelInfoFrom: "deepseek", // optional: use DeepSeek's data for equal model IDs
+})
+model, err := manager.GetModel(ctx, "local/deepseek-v4-pro")
+```
+
+Without `NoAPIKey`, the key is read from the credential source, then from
+`APIKeyEnv`, then from `<NAME>_API_KEY`. A registered provider wins over a
+catalog provider of the same name. If you register a built-in name, such as
+`deepseek` behind a proxy, the tuned support stays. A model without model data
+is treated permissively and has no price; add data with `RegisterModelInfo`.
+
+The generic engine sends reasoning as `reasoning_effort`, a response schema as
+a strict `json_schema` response format, and reads reasoning from
+`reasoning_content` or `reasoning`. Providers that need other fields need a
+built-in dialect.
 
 ## Reasoning
 

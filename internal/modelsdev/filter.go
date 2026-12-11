@@ -6,14 +6,34 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 )
 
 // APIURL is the models.dev endpoint that serves the full api.json.
 const APIURL = "https://models.dev/api.json"
 
-// Providers is the set of models.dev providers the llms package supports.
-// Models from other providers are dropped by Filter.
+// Providers is the set of models.dev providers that the llms package
+// supports with their own code. Filter also keeps the catalog providers (see
+// IsCatalogProvider) and drops all other providers.
 var Providers = []string{"anthropic", "openai", "google", "openrouter", "deepseek"}
+
+// ChatCompatibleNPM is the models.dev package name of providers that serve
+// the OpenAI Chat Completions API.
+const ChatCompatibleNPM = "@ai-sdk/openai-compatible"
+
+// IsCatalogProvider reports whether a provider can be used from its
+// models.dev entry alone: it serves the Chat Completions API and has a fixed
+// base URL without placeholders.
+func IsCatalogProvider(npm, api string) bool {
+	return npm == ChatCompatibleNPM && api != "" && !strings.Contains(api, "${")
+}
+
+// Supported reports whether the data of a provider is kept: the provider is
+// in Providers or is a catalog provider.
+func Supported(id string, p RawProvider) bool {
+	return slices.Contains(Providers, id) || IsCatalogProvider(p.NPM, p.API)
+}
 
 // droppedModelFields are models.dev model fields the llms package never
 // reads and that make up a large part of the data.
@@ -34,10 +54,12 @@ func Filter(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("parsing models.dev data: %w", err)
 	}
 
-	out := make(map[string]map[string]json.RawMessage, len(Providers))
-	for _, provider := range Providers {
-		entry, ok := all[provider]
-		if !ok {
+	out := make(map[string]map[string]json.RawMessage)
+	for provider, entry := range all {
+		var meta RawProvider
+		_ = json.Unmarshal(entry["npm"], &meta.NPM)
+		_ = json.Unmarshal(entry["api"], &meta.API)
+		if !Supported(provider, meta) {
 			continue
 		}
 
@@ -85,8 +107,11 @@ func Parse(data []byte) (RawData, error) {
 // can win over an older one.
 func Version(raw RawData) string {
 	var newest string
-	for _, provider := range Providers {
-		for _, model := range raw[provider].Models {
+	for id, provider := range raw {
+		if !Supported(id, provider) {
+			continue
+		}
+		for _, model := range provider.Models {
 			if model.LastUpdated > newest {
 				newest = model.LastUpdated
 			}

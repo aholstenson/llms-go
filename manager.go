@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -22,6 +23,9 @@ type Manager struct {
 	aliases     map[string]string
 	overrides   map[string]string
 	subParsers  map[string]SubParserConfig
+	// providers are the Chat Completions providers registered with
+	// RegisterProvider.
+	providers map[string]chatProviderSpec
 }
 
 // ManagerOption configures a Manager during construction.
@@ -94,6 +98,7 @@ func NewManager(opts ...ManagerOption) (*Manager, error) {
 		aliases:     map[string]string{},
 		overrides:   make(map[string]string),
 		subParsers:  make(map[string]SubParserConfig),
+		providers:   make(map[string]chatProviderSpec),
 	}
 	for _, opt := range opts {
 		if err := opt(m); err != nil {
@@ -197,21 +202,30 @@ func (m *Manager) GetModel(ctx context.Context, name string) (Model, error) {
 	metrics := m.metrics
 	recorder := m.recorder
 	credentials := m.credentials
-	m.mu.Unlock()
 
 	slashIdx := strings.Index(resolved, "/")
 	if slashIdx == -1 {
+		m.mu.Unlock()
 		return nil, fmt.Errorf("invalid model name: %s", resolved)
 	}
 
 	modelName := resolved[slashIdx+1:]
 	modelProvider := resolved[:slashIdx]
+	var chatSpec chatProviderSpec
+	isChatProvider := false
+	if !slices.Contains(nativeProviders, modelProvider) {
+		chatSpec, isChatProvider = m.chatProviderLocked(modelProvider)
+	}
+	m.mu.Unlock()
 
 	// Model metadata (pricing/capabilities) is read from the registry on
 	// every request, so later RegisterModelInfo or RefreshModelInfo calls
 	// apply. An unknown model yields the zero ModelInfo, which the behavior
 	// gates treat permissively.
 	info := registeredModelInfo(resolved)
+	if isChatProvider && chatSpec.modelInfoFrom != "" {
+		info.fallback = chatSpec.modelInfoFrom + "/" + modelName
+	}
 	if current := info.get(); current.Status == ModelStatusDeprecated {
 		logger.Warn("Model is deprecated by its provider", slog.String("name", resolved))
 	}
@@ -220,8 +234,8 @@ func (m *Manager) GetModel(ctx context.Context, name string) (Model, error) {
 	// than as an opaque transport error on the first generation. The models
 	// themselves resolve credentials per request, not from this result.
 	probe := credentials
-	if spec, ok := lookupChatProvider(modelProvider); ok {
-		probe = spec.credentials(credentials)
+	if isChatProvider {
+		probe = chatSpec.credentials(credentials)
 	}
 	if modelProvider != "test" {
 		if _, err := probe.Credential(ctx, modelProvider); err != nil {
@@ -248,11 +262,10 @@ func (m *Manager) GetModel(ctx context.Context, name string) (Model, error) {
 	case "test":
 		model = &testModel{name: modelName}
 	default:
-		spec, ok := lookupChatProvider(modelProvider)
-		if !ok {
+		if !isChatProvider {
 			return nil, fmt.Errorf("unknown model provider: %s", modelProvider)
 		}
-		model = newChatProviderModel(logger, metrics, credentials, modelProvider, spec, modelName, registry, info)
+		model = newChatProviderModel(logger, metrics, credentials, modelProvider, chatSpec, modelName, registry, info)
 	}
 	if setter, ok := model.(recorderSetter); ok && recorder != nil {
 		setter.setRecorder(recorder)
