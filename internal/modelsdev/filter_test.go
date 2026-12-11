@@ -33,8 +33,8 @@ func TestFilterKeepsSupportedProviders(t *testing.T) {
 			t.Errorf("expected provider %q in filtered data", want)
 		}
 	}
-	if _, ok := raw["deepseek"]; ok {
-		t.Error("unsupported provider deepseek leaked into filtered data")
+	if _, ok := raw["acme"]; ok {
+		t.Error("unsupported provider acme leaked into filtered data")
 	}
 	if _, ok := raw["openrouter"].Models["google/gemini-2.5-flash-lite"]; !ok {
 		t.Error("expected nested OpenRouter model id to survive filtering")
@@ -78,7 +78,7 @@ func TestFilterIsDeterministic(t *testing.T) {
 }
 
 func TestFilterRejectsDataWithoutSupportedProviders(t *testing.T) {
-	_, err := modelsdev.Filter([]byte(`{"deepseek":{"id":"deepseek","models":{}}}`))
+	_, err := modelsdev.Filter([]byte(`{"acme":{"id":"acme","models":{}}}`))
 	if err == nil || !strings.Contains(err.Error(), "supported providers") {
 		t.Fatalf("expected an error about supported providers, got %v", err)
 	}
@@ -108,7 +108,7 @@ func TestVersionIsNewestLastUpdated(t *testing.T) {
 			"a": {LastUpdated: "2026-01-01"},
 			"b": {LastUpdated: "2026-03-05"},
 		}},
-		"deepseek": {Models: map[string]modelsdev.RawModel{
+		"acme": {Models: map[string]modelsdev.RawModel{
 			"c": {LastUpdated: "2027-01-01"},
 		}},
 	}

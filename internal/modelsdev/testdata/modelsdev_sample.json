@@ -94,12 +94,12 @@
       }
     }
   },
-  "deepseek": {
-    "id": "deepseek",
+  "acme": {
+    "id": "acme",
     "name": "DeepSeek",
     "models": {
-      "deepseek-chat": {
-        "id": "deepseek-chat",
+      "acme-chat": {
+        "id": "acme-chat",
         "name": "DeepSeek Chat",
         "temperature": true,
         "reasoning": false,

@@ -85,7 +85,7 @@ func TestLoadModelInfoReplacesModelsDevData(t *testing.T) {
 func TestLoadModelInfoRejectsEmptyData(t *testing.T) {
 	isolateModelInfos(t)
 
-	err := LoadModelInfo(strings.NewReader(`{"deepseek":{"models":{"x":{}}}}`))
+	err := LoadModelInfo(strings.NewReader(`{"acme":{"models":{"x":{}}}}`))
 	if err == nil {
 		t.Fatal("expected an error for data without supported providers")
 	}

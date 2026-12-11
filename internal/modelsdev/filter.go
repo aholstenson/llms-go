@@ -13,7 +13,7 @@ const APIURL = "https://models.dev/api.json"
 
 // Providers is the set of models.dev providers the llms package supports.
 // Models from other providers are dropped by Filter.
-var Providers = []string{"anthropic", "openai", "google", "openrouter"}
+var Providers = []string{"anthropic", "openai", "google", "openrouter", "deepseek"}
 
 // droppedModelFields are models.dev model fields the llms package never
 // reads and that make up a large part of the data.

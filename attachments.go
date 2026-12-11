@@ -425,6 +425,7 @@ func base64Limit(limit int64) int64 {
 //     file-inputs.
 //   - Google: aistudio.google.com/docs/image-understanding and
 //     document-processing.
+//   - DeepSeek: api-docs.deepseek.com/guides/vision (checked 2026-12).
 func defaultInputLimits(provider string, context int) (ImageLimits, PDFLimits) {
 	switch provider {
 	case "anthropic":
@@ -476,6 +477,14 @@ func defaultInputLimits(provider string, context int) (ImageLimits, PDFLimits) {
 			MaxBytes: 50 * megabyte,
 			MaxPages: 1000,
 		}
+	case "deepseek":
+		// Up to 600 images in a request body of at most 48 MiB. PDFs work
+		// only through the Files API, which this package does not use.
+		return ImageLimits{
+			MediaTypes: []string{"image/jpeg", "image/png", "image/gif", "image/webp"},
+			MaxBytes:   base64Limit(48 << 20),
+			MaxCount:   600,
+		}, PDFLimits{}
 	}
 	return ImageLimits{}, PDFLimits{}
 }

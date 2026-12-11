@@ -84,6 +84,7 @@ var credentialEnvVars = map[string][]string{
 	"openai":     {"OPENAI_API_KEY"},
 	"openrouter": {"OPENROUTER_API_KEY"},
 	"google":     {"GEMINI_API_KEY", "GOOGLE_API_KEY"},
+	"deepseek":   {"DEEPSEEK_API_KEY"},
 }
 
 // EnvCredentials reads provider API keys from environment variables and is the
@@ -93,6 +94,7 @@ var credentialEnvVars = map[string][]string{
 //	openai      OPENAI_API_KEY
 //	openrouter  OPENROUTER_API_KEY
 //	google      GEMINI_API_KEY, falling back to GOOGLE_API_KEY
+//	deepseek    DEEPSEEK_API_KEY
 //
 // Because a source is consulted on every outbound request, resolved keys are
 // memoized per provider — the process environment is read once per provider
@@ -122,14 +124,25 @@ func (e *EnvCredentials) Credential(_ context.Context, provider string) (Credent
 		return Credential{}, fmt.Errorf("%w: no environment variable known for provider %q", ErrNoCredentials, provider)
 	}
 
+	if key, ok := e.lookup(provider, names); ok {
+		return Credential{APIKey: key}, nil
+	}
+	return Credential{}, fmt.Errorf("%w: %s is not set", ErrNoCredentials, strings.Join(names, " or "))
+}
+
+// lookup returns the value of the first set variable in names and caches it
+// for provider.
+func (e *EnvCredentials) lookup(provider string, names []string) (string, bool) {
+	if cached, ok := e.cache.Load(provider); ok {
+		return cached.(string), true
+	}
 	for _, name := range names {
 		if key := os.Getenv(name); key != "" {
 			e.cache.Store(provider, key)
-			return Credential{APIKey: key}, nil
+			return key, true
 		}
 	}
-
-	return Credential{}, fmt.Errorf("%w: %s is not set", ErrNoCredentials, strings.Join(names, " or "))
+	return "", false
 }
 
 // credentialPlaceholder is handed to provider SDK constructors that reject an

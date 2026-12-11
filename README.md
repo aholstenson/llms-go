@@ -4,13 +4,14 @@ A Go library for building LLM-powered applications with a single, unified API
 across providers.
 
 Write your code once against one `Model` interface and run it on Anthropic,
-OpenAI, Google (Gemini), or OpenRouter. A `Manager` handles model registration,
+OpenAI, Google (Gemini), OpenRouter or DeepSeek. A `Manager` handles model registration,
 aliases, and environment-variable overrides so you can swap models without
 touching application code.
 
 ## Features
 
-- **Multiple providers** — Anthropic, OpenAI, Google Gemini, and OpenRouter
+- **Multiple providers** — Anthropic, OpenAI, Google Gemini, OpenRouter and
+  DeepSeek
   behind one interface.
 - **Typed structured output** — get strongly-typed Go values back via
   generics; JSON schemas are derived automatically from your types.
@@ -50,7 +51,7 @@ import llms "github.com/aholstenson/llms-go"
 Models are resolved through a `Manager` using fully-qualified
 `provider/model` names (for example, `anthropic/claude-sonnet-4-5`). By default, API
 keys are read from environment variables: `ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, or `GEMINI_API_KEY` (also accepts
+`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, or `GEMINI_API_KEY` (also accepts
 `GOOGLE_API_KEY`). See [Credentials](#credentials) to supply them yourself.
 
 The following example initializes a manager and generates text:
@@ -169,6 +170,7 @@ base64 encoding.
 | OpenAI     | `input_image`, name in a label | `input_file`, name as the file name | 1500 images, 50 MB per file            |
 | Google     | inline data, name in a label   | inline data, name in a label      | 3600 images, 50 MB and 1000 pages per PDF |
 | OpenRouter | `image_url`, name in a label   | `file` part, name as the file name | not documented                          |
+| DeepSeek   | `image_url`, name in a label   | not supported                     | 600 images                              |
 
 A label is a text part such as `File "chart.png":` just before the file.
 
@@ -354,6 +356,7 @@ provider:
 | Anthropic | `message_stop` |
 | Google | A chunk with a finish reason, or a blocked prompt |
 | OpenRouter | A chunk with a finish reason |
+| DeepSeek | A chunk with a finish reason |
 
 A stream that ends early is a transient failure, like a stall. It is reported
 through `WithRetryNotify`, retried while nothing has reached your callbacks,
@@ -450,6 +453,7 @@ a `*ContentPolicyError` for every provider:
 | Anthropic | Stop reason `refusal` |
 | Google | A blocked prompt (`promptFeedback.blockReason`), and the finish reasons `SAFETY`, `PROHIBITED_CONTENT`, `BLOCKLIST`, `SPII`, `IMAGE_SAFETY`, `IMAGE_PROHIBITED_CONTENT` |
 | OpenRouter | Finish reason `content_filter`, finish reason `error` with a policy reason from the upstream provider, moderation errors (status 403), and policy errors from the upstream provider |
+| DeepSeek | Finish reason `content_filter`, and status 400 with the message `Content Exists Risk` |
 
 A refusal that the model writes itself, such as an OpenAI refusal content
 part, is not a block: the turn completes, and `Session.Result` returns a

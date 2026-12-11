@@ -219,8 +219,12 @@ func (m *Manager) GetModel(ctx context.Context, name string) (Model, error) {
 	// Probe the credential source so a missing credential fails here rather
 	// than as an opaque transport error on the first generation. The models
 	// themselves resolve credentials per request, not from this result.
+	probe := credentials
+	if spec, ok := lookupChatProvider(modelProvider); ok {
+		probe = spec.credentials(credentials)
+	}
 	if modelProvider != "test" {
-		if _, err := credentials.Credential(ctx, modelProvider); err != nil {
+		if _, err := probe.Credential(ctx, modelProvider); err != nil {
 			return nil, fmt.Errorf("credentials for %s: %w", resolved, err)
 		}
 	}
@@ -244,7 +248,11 @@ func (m *Manager) GetModel(ctx context.Context, name string) (Model, error) {
 	case "test":
 		model = &testModel{name: modelName}
 	default:
-		return nil, fmt.Errorf("unknown model provider: %s", modelProvider)
+		spec, ok := lookupChatProvider(modelProvider)
+		if !ok {
+			return nil, fmt.Errorf("unknown model provider: %s", modelProvider)
+		}
+		model = newChatProviderModel(logger, metrics, credentials, modelProvider, spec, modelName, registry, info)
 	}
 	if setter, ok := model.(recorderSetter); ok && recorder != nil {
 		setter.setRecorder(recorder)
