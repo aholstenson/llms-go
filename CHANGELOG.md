@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/aholstenson/llms-go/compare/v0.16.0...v0.16.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* Retry server errors that providers send inside a stream ([6001186](https://github.com/aholstenson/llms-go/commit/6001186777957d1f98328996fc1361786695f342))
+
 ## [0.16.0](https://github.com/aholstenson/llms-go/compare/v0.15.0...v0.16.0) (2026-12-11)
 
 
