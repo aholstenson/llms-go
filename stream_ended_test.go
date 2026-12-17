@@ -107,8 +107,8 @@ var _ = Describe("OpenAI stream that ends without a final event", func() {
 		"data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":\"hi\",\"sequence_number\":1,\"logprobs\":[]}\n\n"
 	const completed = "event: response.completed\n" +
 		"data: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1,\"model\":\"m\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"id\":\"msg_1\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"hi\",\"annotations\":[]}]}],\"usage\":{\"input_tokens\":5,\"output_tokens\":2,\"total_tokens\":7}}}\n\n"
-	const failedServerError = "event: response.failed\n" +
-		"data: {\"type\":\"response.failed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1,\"model\":\"m\",\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":\"boom\"},\"output\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":0,\"total_tokens\":5}}}\n\n"
+	const failedInvalidImage = "event: response.failed\n" +
+		"data: {\"type\":\"response.failed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1,\"model\":\"m\",\"status\":\"failed\",\"error\":{\"code\":\"invalid_image\",\"message\":\"boom\"},\"output\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":0,\"total_tokens\":5}}}\n\n"
 
 	newModel := func(script *sseScript) *openaiModel {
 		srv := httptest.NewServer(http.HandlerFunc(script.handler))
@@ -221,7 +221,7 @@ var _ = Describe("OpenAI stream that ends without a final event", func() {
 	})
 
 	It("still ends the session on a response that failed with a non-transient code", func() {
-		script := &sseScript{bodies: []string{created + failedServerError, created + completed}}
+		script := &sseScript{bodies: []string{created + failedInvalidImage, created + completed}}
 		m := newModel(script)
 
 		s, err := NewSession(context.Background(), m, userHi, fastRetry)
@@ -230,7 +230,7 @@ var _ = Describe("OpenAI stream that ends without a final event", func() {
 		_, done, err := s.Step(context.Background())
 		Expect(err).To(HaveOccurred())
 		Expect(done).To(BeTrue())
-		Expect(err.Error()).To(ContainSubstring("server_error"))
+		Expect(err.Error()).To(ContainSubstring("invalid_image"))
 		Expect(IsUnavailable(err)).To(BeFalse())
 		Expect(IsRetryable(err)).To(BeFalse())
 		Expect(errors.Is(err, ErrStreamEnded)).To(BeFalse())

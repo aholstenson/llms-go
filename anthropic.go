@@ -50,9 +50,15 @@ func (e *anthropicStreamError) Unwrap() error {
 	return e.err
 }
 
-// unavailable reports whether the error is a rate limit or an overload.
+// unavailable reports whether the error is a rate limit, an overload, an
+// internal error or a timeout. Over HTTP these have the status 429, 529, 500
+// and 504, which are retried too.
 func (e *anthropicStreamError) unavailable() bool {
-	return e.Type == "overloaded_error" || e.Type == "rate_limit_error"
+	switch e.Type {
+	case "overloaded_error", "rate_limit_error", "api_error", "timeout_error":
+		return true
+	}
+	return false
 }
 
 // anthropicStreamErrorPrefix starts the text of the error that the SDK
@@ -391,8 +397,8 @@ func (m *anthropicModel) newSession(ctx context.Context, options ...GenerateOpti
 // limit, an overload, or a stalled connection — is just as likely after the
 // server accepted the request as before it, and a stream that dies before its
 // first event is as safe to replay as one that never opened. This includes a
-// rate limit or an overload that Anthropic sends as an "error" event inside a
-// stream that opened with status 200.
+// rate limit, an overload, an internal error or a timeout that Anthropic sends
+// as an "error" event inside a stream that opened with status 200.
 //
 // The moment an event reaches a streaming callback the attempt becomes final:
 // retrying would replay tokens the user has already seen. That failure is

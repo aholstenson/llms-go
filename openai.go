@@ -54,15 +54,21 @@ func (e *openaiStreamError) Unwrap() error {
 	return e.err
 }
 
-// unavailable reports whether the error is a rate limit or an overload.
+// unavailable reports whether the error is a rate limit, an overload or a
+// server error.
 func (e *openaiStreamError) unavailable() bool {
-	return openaiUnavailableCode(e.Code) || e.Type == "service_unavailable_error"
+	return openaiUnavailableCode(e.Code) || e.Type == "service_unavailable_error" || e.Type == "server_error"
 }
 
 // openaiUnavailableCode reports whether an OpenAI error code means that
-// the request can succeed if it is sent again later.
+// the request can succeed if it is sent again later. "server_error" is the
+// code of an internal error, which has status 500 over HTTP.
 func openaiUnavailableCode(code string) bool {
-	return code == "rate_limit_exceeded" || code == "server_is_overloaded"
+	switch code {
+	case "rate_limit_exceeded", "server_is_overloaded", "server_error":
+		return true
+	}
+	return false
 }
 
 // openaiPolicyCode reports whether an OpenAI error code means that a safety
@@ -162,8 +168,9 @@ func asOpenAIStreamError(err error) error {
 	return &openaiStreamError{Type: f.Type, Code: f.Code, Message: f.Message, err: err}
 }
 
-// openaiUnavailable reports whether err means that OpenAI is rate limited or
-// overloaded, or that it sent a stream event that could not be decoded.
+// openaiUnavailable reports whether err means that OpenAI is rate limited,
+// overloaded or had a server error, or that it sent a stream event that
+// could not be decoded.
 // status is the HTTP status, or 0 when the error came inside an open stream.
 func openaiUnavailable(err error) (status int, ok bool) {
 	var oe *openai.Error
@@ -694,8 +701,9 @@ type openaiStreamResult struct {
 // limit, an overload, or a stalled connection — is just as likely after the
 // server accepted the request as before it, and a stream that dies before its
 // first event is as safe to replay as one that never opened. This includes a
-// rate limit or an overload that OpenAI sends inside a stream that opened with
-// status 200, and a stream event that the SDK could not decode.
+// rate limit, an overload or a server error that OpenAI sends inside a stream
+// that opened with status 200, and a stream event that the SDK could not
+// decode.
 //
 // The moment an event reaches a streaming callback the attempt becomes final:
 // retrying would replay tokens the user has already seen. It returns how many
@@ -920,8 +928,9 @@ events:
 	if inBandErr != nil {
 		return out, inBandErr
 	}
-	// A response that failed with a rate limit or an overload can succeed on
-	// another attempt, so it is a transport error and not the turn's answer.
+	// A response that failed with a rate limit, an overload or a server error
+	// can succeed on another attempt, so it is a transport error and not the
+	// turn's answer.
 	// A response that a content policy blocked goes the same way, so that it
 	// is reported with its code. This includes a response that a content
 	// filter stopped before it was complete.

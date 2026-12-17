@@ -204,6 +204,29 @@ var _ = Describe("OpenAI retries", func() {
 			Expect(requests).To(Equal(int32(2)))
 		})
 
+		DescribeTable("retries a server error that comes before any output",
+			func(failure string) {
+				var requests int32
+				m := newModel(sendFirst(&requests, 1, created+failure))
+
+				result, err := m.GenerateContent(context.Background(),
+					WithMessages(NewMessage(RoleUser, NewTextPart("hi"))),
+					fastBackoff,
+				)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result).To(Equal(TextResult{Text: "hi"}))
+				Expect(requests).To(Equal(int32(2)))
+			},
+			Entry("in an event with an error field",
+				"data: {\"type\":\"error\",\"error\":{\"message\":\"An error occurred while processing your request.\",\"type\":\"server_error\",\"param\":null,\"code\":\"server_error\"}}\n\n"),
+			Entry("in an error event",
+				"event: error\n"+
+					"data: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"An error occurred while processing your request.\",\"param\":null,\"sequence_number\":1}\n\n"),
+			Entry("in a failed response",
+				"event: response.failed\n"+
+					"data: {\"type\":\"response.failed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1,\"model\":\"m\",\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":\"boom\"},\"output\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":0,\"total_tokens\":5}}}\n\n"),
+		)
+
 		It("reports the attempts made when the overload continues", func() {
 			var requests int32
 			m := newModel(sendFirst(&requests, 100, created+overloaded))

@@ -432,16 +432,35 @@ var _ = Describe("Anthropic retries", func() {
 			Expect(ue.PartialUsage.InputTokens).To(Equal(int64(5)))
 		})
 
+		DescribeTable("retries a transient error that comes before any output",
+			func(errorType string) {
+				var requests int32
+				m := newModel(sendFirst(&requests, 1, start+
+					"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\""+errorType+"\",\"message\":\"boom\"}}\n\n"))
+
+				result, err := m.GenerateContent(context.Background(),
+					WithMessages(NewMessage(RoleUser, NewTextPart("hi"))),
+					fastBackoff,
+				)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result).To(Equal(TextResult{Text: "hi"}))
+				Expect(requests).To(Equal(int32(2)))
+			},
+			Entry("an internal error", "api_error"),
+			Entry("a timeout", "timeout_error"),
+			Entry("a rate limit", "rate_limit_error"),
+		)
+
 		It("does not retry other errors", func() {
 			var requests int32
 			m := newModel(sendFirst(&requests, 100, start+
-				"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"boom\"}}\n\n"))
+				"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"boom\"}}\n\n"))
 
 			_, err := m.GenerateContent(context.Background(),
 				WithMessages(NewMessage(RoleUser, NewTextPart("hi"))),
 				fastBackoff,
 			)
-			Expect(err).To(MatchError(ContainSubstring("api_error")))
+			Expect(err).To(MatchError(ContainSubstring("invalid_request_error")))
 			Expect(requests).To(Equal(int32(1)))
 
 			var ue *UnavailableError
