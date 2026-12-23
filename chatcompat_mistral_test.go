@@ -2,6 +2,7 @@ package llms
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -135,6 +136,75 @@ var _ = Describe("Mistral dialect", func() {
 		Expect(messages[2]).To(Equal(map[string]any{
 			"role": "tool", "tool_call_id": "D681PevKs", "name": "lookup", "content": "lookup",
 		}))
+		expectNoForbiddenFields(rec)
+	})
+
+	It("sends more than one signed thinking chunk back unchanged", func() {
+		think := func(text, signature string) map[string]any {
+			return map[string]any{
+				"type":      "thinking",
+				"thinking":  []any{map[string]any{"type": "text", "text": text}},
+				"signature": signature,
+			}
+		}
+		content := []any{
+			think("first", "sig-1"),
+			think("second", "sig-2"),
+			map[string]any{"type": "text", "text": "middle"},
+			think("third", "sig-3"),
+			map[string]any{"type": "thinking", "thinking": []any{}, "signature": "sig-4"},
+			map[string]any{"type": "text", "text": "end"},
+		}
+		blocks := []ThinkingBlock{
+			{Text: "first", Signature: "sig-1"},
+			{Text: "second", Signature: "sig-2"},
+			{Text: "third", Signature: "sig-3"},
+			{Signature: "sig-4"},
+		}
+		call := `"tool_calls":[{"index":0,"id":"D681PevKs","type":"function","function":{"name":"lookup","arguments":"{}"}}]`
+		encoded, err := json.Marshal(content)
+		Expect(err).NotTo(HaveOccurred())
+
+		By("reading a whole response")
+		m, rec := newModel(ModelInfo{}, jsonResponse(200,
+			`{"choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":`+string(encoded)+`,`+call+`}}]}`), ok)
+		s, err := m.newSession(context.Background(), user("go"),
+			WithTools(NewToolDef[*condArgs, string](plainTool{name: "lookup"})))
+		Expect(err).NotTo(HaveOccurred())
+		info, _, err := s.Step(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(info.Output.Text).To(Equal("middleend"))
+		Expect(info.Output.Thinking).To(Equal(blocks))
+		_, _, err = s.Step(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(rec.body(1)["messages"].([]any)[1]).To(HaveKeyWithValue("content", content))
+		expectNoForbiddenFields(rec)
+
+		By("reading a stream")
+		delta := func(content string) string {
+			return `data: {"id":"r1","choices":[{"index":0,"delta":{"content":` + content + `}}]}`
+		}
+		m, rec = newModel(ModelInfo{}, sseResponse(
+			delta(`[{"type":"thinking","thinking":[{"type":"text","text":"fi"}]}]`),
+			delta(`[{"type":"thinking","thinking":[{"type":"text","text":"rst"}],"signature":"sig-1"}]`),
+			delta(`[{"type":"thinking","thinking":[{"type":"text","text":"second"}]}]`),
+			delta(`[{"type":"thinking","thinking":[],"signature":"sig-2"}]`),
+			delta(`"mid"`),
+			delta(`"dle"`),
+			delta(`[{"type":"thinking","thinking":[{"type":"text","text":"third"}],"signature":"sig-3"}]`),
+			delta(`[{"type":"thinking","thinking":[],"signature":"sig-4"}]`),
+			delta(`"end"`),
+			`data: {"id":"r1","choices":[{"index":0,"delta":{`+call+`},"finish_reason":"tool_calls"}]}`,
+			`data: [DONE]`,
+		), sseResponse(
+			`data: {"id":"r2","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}`,
+			`data: [DONE]`,
+		))
+		_, err = m.GenerateContent(context.Background(), user("go"),
+			WithTools(NewToolDef[*condArgs, string](plainTool{name: "lookup"})),
+			WithStreamingFunc(func(context.Context, StreamingEvent) error { return nil }))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(rec.body(1)["messages"].([]any)[1]).To(HaveKeyWithValue("content", content))
 		expectNoForbiddenFields(rec)
 	})
 

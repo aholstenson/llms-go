@@ -79,9 +79,10 @@ type chatDialect struct {
 	// generic conversion.
 	userPart func(part MessagePart) (converted ccContentPart, ok bool, err error)
 	// assistantMessage builds the assistant message that is sent back in
-	// later requests. Nil uses the generic form: text content,
-	// reasoning_content when replayReasoning is set, and tool_calls.
-	assistantMessage func(text string, thinking []ThinkingBlock, calls []ccToolCall) ccMessage
+	// later requests, with the content in its original order. Nil uses the
+	// generic form: text content, reasoning_content when replayReasoning
+	// is set, and tool_calls.
+	assistantMessage func(content []ccSegment, calls []ccToolCall) ccMessage
 	// errorClass classifies an error response. ok is false to use the
 	// generic classification.
 	errorClass func(e *ccAPIError) (class ccErrorClass, ok bool)

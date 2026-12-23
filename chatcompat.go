@@ -265,20 +265,16 @@ func (m *chatCompatModel) toolMessage(id, name, text string) ccMessage {
 
 // assistantMessage returns the assistant message for a model turn, in the
 // form the dialect replays.
-func (m *chatCompatModel) assistantMessage(text string, thinking []ThinkingBlock, calls []ccToolCall) ccMessage {
+func (m *chatCompatModel) assistantMessage(content []ccSegment, calls []ccToolCall) ccMessage {
 	if m.dialect.assistantMessage != nil {
-		return m.dialect.assistantMessage(text, thinking, calls)
+		return m.dialect.assistantMessage(content, calls)
 	}
 	msg := ccMessage{Role: "assistant", ToolCalls: calls}
-	if text != "" || len(calls) == 0 {
+	if text := segmentText(content); text != "" || len(calls) == 0 {
 		msg.Content = text
 	}
 	if m.dialect.replayReasoning {
-		var b strings.Builder
-		for _, block := range thinking {
-			b.WriteString(block.Text)
-		}
-		msg.ReasoningContent = b.String()
+		msg.ReasoningContent = segmentThinking(content)
 	}
 	return msg
 }
@@ -333,17 +329,16 @@ func (m *chatCompatModel) convertMessages(systemPrompt string, messages []*Messa
 			result = append(result, userMsg)
 
 		case RoleAssistant:
-			var text strings.Builder
-			var thinking []ThinkingBlock
+			var content []ccSegment
 			var calls []ccToolCall
 			for _, part := range msg.Parts {
 				switch p := part.(type) {
 				case *ThinkingPart:
 					if !p.Redacted && p.Text != "" {
-						thinking = append(thinking, ThinkingBlock{Text: p.Text, Signature: p.Signature})
+						content = append(content, ccSegment{Kind: ccSegmentThinking, Text: p.Text, Signature: p.Signature})
 					}
 				case *TextPart:
-					text.WriteString(p.Text)
+					content = append(content, ccSegment{Kind: ccSegmentText, Text: p.Text})
 				case *ToolCallPart:
 					args := p.Arguments
 					if strings.TrimSpace(args) == "" {
@@ -358,7 +353,7 @@ func (m *chatCompatModel) convertMessages(systemPrompt string, messages []*Messa
 					return nil, fmt.Errorf("unsupported assistant part type for %s: %T", m.system, part)
 				}
 			}
-			result = append(result, m.assistantMessage(text.String(), thinking, calls))
+			result = append(result, m.assistantMessage(content, calls))
 
 		default:
 			return nil, fmt.Errorf("unsupported message role for %s: %s", m.system, msg.Role)
@@ -604,11 +599,8 @@ func (t *chatCompatTurn) nextNonStreaming(ctx context.Context, start time.Time, 
 		nativeCalls = append(nativeCalls, ccToolCall{ID: id, Type: "function", Function: ccFunctionCall{Name: tc.Function.Name, Arguments: args}})
 	}
 
-	var thinking []ThinkingBlock
-	if message.Thinking != "" {
-		thinking = append(thinking, ThinkingBlock{Text: message.Thinking, Signature: message.ThinkingSignature})
-	}
-	t.assistantMsg = m.assistantMessage(message.Text, thinking, nativeCalls)
+	thinking := thinkingBlocks(message.Segments)
+	t.assistantMsg = m.assistantMessage(message.Segments, nativeCalls)
 
 	var usage TurnUsage
 	if usagePtr != nil {
@@ -681,14 +673,12 @@ type ccToolCallAcc struct {
 // are failures of the turn, not of the connection, so they travel beside the
 // transport error.
 type ccStreamResult struct {
-	text     string
-	thinking string
-	// thinkingSignature is the last signature of the thinking chunks.
-	thinkingSignature string
-	toolCalls         map[int]*ccToolCallAcc
-	toolCallOrder     []int
-	finishReason      string
-	usage             *ccUsage
+	// segments holds the text and the reasoning in the order they came.
+	segments      []ccSegment
+	toolCalls     map[int]*ccToolCallAcc
+	toolCallOrder []int
+	finishReason  string
+	usage         *ccUsage
 	// handling is true when a streaming callback failed, so the rest of the
 	// stream was ignored.
 	handling bool
@@ -861,7 +851,7 @@ func (t *chatCompatTurn) streamAttempt(ctx context.Context, req ccRequest, start
 	defer stream.close() //nolint:errcheck
 
 	var structuredErr error
-	var text, thinking strings.Builder
+	var content ccSegmentAcc
 	var ended streamEndedError
 
 	for {
@@ -902,14 +892,11 @@ func (t *chatCompatTurn) streamAttempt(ctx context.Context, req ccRequest, start
 			out.finishReason = choice.FinishReason
 		}
 
-		if delta.Thinking != "" {
-			thinking.WriteString(delta.Thinking)
-			t.emitThinking(ctx, &out, delta.Thinking, streamingEmitted)
+		for _, segment := range delta.Segments {
+			content.add(segment)
 		}
-		// A signature is not text that streams in parts: the last one
-		// that arrives is kept.
-		if delta.ThinkingSignature != "" {
-			out.thinkingSignature = delta.ThinkingSignature
+		if delta.Thinking != "" {
+			t.emitThinking(ctx, &out, delta.Thinking, streamingEmitted)
 		}
 
 		if delta.Text != "" {
@@ -917,7 +904,6 @@ func (t *chatCompatTurn) streamAttempt(ctx context.Context, req ccRequest, start
 				m.metrics.RecordTimeToFirstToken(ctx, m.system, GenAIOperationChat, GenAIModel(m.model), time.Since(start))
 				*hasRecordedFirstToken = true
 			}
-			text.WriteString(delta.Text)
 			t.emitText(ctx, &out, delta.Text, &structuredErr, streamingEmitted)
 		}
 
@@ -933,8 +919,7 @@ func (t *chatCompatTurn) streamAttempt(ctx context.Context, req ccRequest, start
 		}
 	}
 
-	out.text = text.String()
-	out.thinking = thinking.String()
+	out.segments = content.segments()
 
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil && isStreamEnded(err) {
@@ -1016,11 +1001,9 @@ func (t *chatCompatTurn) nextStreaming(ctx context.Context, start time.Time, col
 		})
 	}
 
-	var thinking []ThinkingBlock
-	if result.thinking != "" {
-		thinking = append(thinking, ThinkingBlock{Text: result.thinking, Signature: result.thinkingSignature})
-	}
-	t.assistantMsg = m.assistantMessage(result.text, thinking, nativeCalls)
+	text := segmentText(result.segments)
+	thinking := thinkingBlocks(result.segments)
+	t.assistantMsg = m.assistantMessage(result.segments, nativeCalls)
 
 	var usage TurnUsage
 	if partialUsage != nil {
@@ -1028,7 +1011,7 @@ func (t *chatCompatTurn) nextStreaming(ctx context.Context, start time.Time, col
 		t.recordUsage(ctx, collector, usage)
 	}
 
-	content := result.text
+	content := text
 	if t.jsParser != nil {
 		content = t.structuredContentBuilder.String()
 	}
@@ -1038,7 +1021,7 @@ func (t *chatCompatTurn) nextStreaming(ctx context.Context, start time.Time, col
 	m.metrics.RecordCallDuration(ctx, m.system, GenAIOperationChat, GenAIModel(m.model), time.Since(start), GenAIErrorTypeNoError)
 
 	return TurnOutput{
-		Text:       result.text,
+		Text:       text,
 		Thinking:   thinking,
 		ToolCalls:  toolCalls,
 		StopReason: m.stopReason(result.finishReason, len(toolCalls) > 0),

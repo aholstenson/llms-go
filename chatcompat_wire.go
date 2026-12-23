@@ -234,10 +234,8 @@ type ccRespMessage struct {
 	// Thinking is the reasoning text: reasoning_content, reasoning, or the
 	// thinking chunks of Content.
 	Thinking string `json:"-"`
-	// ThinkingSignature is the signature of the thinking chunks of
-	// Content. When more than one chunk has a signature, it is the last
-	// one.
-	ThinkingSignature string `json:"-"`
+	// Segments holds the text and the reasoning in the order they came.
+	Segments []ccSegment `json:"-"`
 }
 
 // UnmarshalJSON reads the message and splits its content. Content is a
@@ -248,18 +246,134 @@ func (m *ccRespMessage) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*plain)(m)); err != nil {
 		return err
 	}
-	text, thinking, signature, err := splitContent(m.Content)
+	content, err := splitContent(m.Content)
 	if err != nil {
 		return err
 	}
-	m.Text = text
-	m.ThinkingSignature = signature
-	m.Thinking = m.ReasoningContent
-	if m.Thinking == "" {
-		m.Thinking = m.Reasoning
+	reasoning := m.ReasoningContent
+	if reasoning == "" {
+		reasoning = m.Reasoning
 	}
-	m.Thinking += thinking
+	m.Segments = nil
+	if reasoning != "" {
+		m.Segments = append(m.Segments, ccSegment{Kind: ccSegmentReasoningField, Text: reasoning})
+	}
+	m.Segments = append(m.Segments, content...)
+	m.Text = segmentText(m.Segments)
+	m.Thinking = segmentThinking(m.Segments)
 	return nil
+}
+
+// ccSegmentKind is what a ccSegment holds.
+type ccSegmentKind int
+
+const (
+	// ccSegmentText is visible text.
+	ccSegmentText ccSegmentKind = iota
+	// ccSegmentThinking is a thinking chunk of the content.
+	ccSegmentThinking
+	// ccSegmentReasoningField is reasoning from the reasoning_content or
+	// reasoning field. The field has no position relative to the content.
+	ccSegmentReasoningField
+)
+
+// ccSegment is one part of the content of an assistant message. Some
+// providers sign each thinking chunk, so the limits and the order of the
+// segments must stay the same when the message is sent back.
+type ccSegment struct {
+	Kind      ccSegmentKind
+	Text      string
+	Signature string
+}
+
+// segmentText returns the visible text of segments.
+func segmentText(segments []ccSegment) string {
+	var b strings.Builder
+	for _, s := range segments {
+		if s.Kind == ccSegmentText {
+			b.WriteString(s.Text)
+		}
+	}
+	return b.String()
+}
+
+// segmentThinking returns the reasoning text of segments.
+func segmentThinking(segments []ccSegment) string {
+	var b strings.Builder
+	for _, s := range segments {
+		if s.Kind != ccSegmentText {
+			b.WriteString(s.Text)
+		}
+	}
+	return b.String()
+}
+
+// thinkingBlocks returns the reasoning of segments, one block for each
+// segment.
+func thinkingBlocks(segments []ccSegment) []ThinkingBlock {
+	var out []ThinkingBlock
+	for _, s := range segments {
+		if s.Kind != ccSegmentText {
+			out = append(out, ThinkingBlock{Text: s.Text, Signature: s.Signature})
+		}
+	}
+	return out
+}
+
+// ccSegmentAcc joins the segments of stream deltas.
+type ccSegmentAcc struct {
+	parts []*ccSegmentPart
+}
+
+type ccSegmentPart struct {
+	kind      ccSegmentKind
+	text      strings.Builder
+	signature string
+}
+
+// add adds a segment of a delta. It continues an open segment or starts a
+// new one.
+func (a *ccSegmentAcc) add(s ccSegment) {
+	part := a.open(s)
+	if part == nil {
+		part = &ccSegmentPart{kind: s.Kind}
+		a.parts = append(a.parts, part)
+	}
+	part.text.WriteString(s.Text)
+	if s.Signature != "" {
+		part.signature = s.Signature
+	}
+}
+
+// open returns the segment that s continues, or nil. A signature ends a
+// thinking segment: only a delta with the same signature continues it. The
+// reasoning field always continues the same segment.
+func (a *ccSegmentAcc) open(s ccSegment) *ccSegmentPart {
+	if s.Kind == ccSegmentReasoningField {
+		for _, part := range a.parts {
+			if part.kind == s.Kind {
+				return part
+			}
+		}
+		return nil
+	}
+	if len(a.parts) == 0 {
+		return nil
+	}
+	last := a.parts[len(a.parts)-1]
+	if last.kind != s.Kind || (last.signature != "" && last.signature != s.Signature) {
+		return nil
+	}
+	return last
+}
+
+// segments returns the joined segments.
+func (a *ccSegmentAcc) segments() []ccSegment {
+	out := make([]ccSegment, 0, len(a.parts))
+	for _, part := range a.parts {
+		out = append(out, ccSegment{Kind: part.kind, Text: part.text.String(), Signature: part.signature})
+	}
+	return out
 }
 
 // ccContentChunk is one chunk of an array-valued content field. A thinking
@@ -272,36 +386,42 @@ type ccContentChunk struct {
 	Signature string           `json:"signature"`
 }
 
-// splitContent splits a content field into its visible text, its thinking
-// text, and the last signature of its thinking chunks.
-func splitContent(raw json.RawMessage) (text, thinking, signature string, err error) {
+// splitContent splits a content field into its text and thinking segments.
+// Empty segments without a signature are left out.
+func splitContent(raw json.RawMessage) ([]ccSegment, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return "", "", "", nil
+		return nil, nil
 	}
 	if trimmed[0] == '"' {
-		err = json.Unmarshal(trimmed, &text)
-		return text, "", "", err
+		var text string
+		if err := json.Unmarshal(trimmed, &text); err != nil || text == "" {
+			return nil, err
+		}
+		return []ccSegment{{Kind: ccSegmentText, Text: text}}, nil
 	}
 	var chunks []ccContentChunk
 	if err := json.Unmarshal(trimmed, &chunks); err != nil {
-		return "", "", "", fmt.Errorf("decoding message content: %w", err)
+		return nil, fmt.Errorf("decoding message content: %w", err)
 	}
-	var t, th strings.Builder
+	var out []ccSegment
 	for _, c := range chunks {
 		switch c.Type {
 		case "text":
-			t.WriteString(c.Text)
-		case "thinking":
-			for _, inner := range c.Thinking {
-				th.WriteString(inner.Text)
+			if c.Text != "" {
+				out = append(out, ccSegment{Kind: ccSegmentText, Text: c.Text})
 			}
-			if c.Signature != "" {
-				signature = c.Signature
+		case "thinking":
+			var b strings.Builder
+			for _, inner := range c.Thinking {
+				b.WriteString(inner.Text)
+			}
+			if b.Len() > 0 || c.Signature != "" {
+				out = append(out, ccSegment{Kind: ccSegmentThinking, Text: b.String(), Signature: c.Signature})
 			}
 		}
 	}
-	return t.String(), th.String(), signature, nil
+	return out, nil
 }
 
 // ccUsage is the token usage of a response. prompt_tokens includes the cached

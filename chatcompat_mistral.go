@@ -70,29 +70,33 @@ type mistralThinkChunk struct {
 	Signature string          `json:"signature,omitempty"`
 }
 
-// mistralAssistantMessage sends the reasoning back as thinking chunks, with
-// their signatures, before a text chunk. A message without reasoning has
-// the generic form.
-func mistralAssistantMessage(text string, thinking []ThinkingBlock, calls []ccToolCall) ccMessage {
+// mistralAssistantMessage sends the reasoning back as thinking chunks. The
+// chunks keep their order, their limits and their signatures. A message
+// without reasoning has the generic form.
+func mistralAssistantMessage(content []ccSegment, calls []ccToolCall) ccMessage {
 	msg := ccMessage{Role: "assistant", ToolCalls: calls}
-	if len(thinking) == 0 {
-		if text != "" || len(calls) == 0 {
+	if len(thinkingBlocks(content)) == 0 {
+		if text := segmentText(content); text != "" || len(calls) == 0 {
 			msg.Content = text
 		}
 		return msg
 	}
-	content := make([]any, 0, len(thinking)+1)
-	for _, block := range thinking {
-		content = append(content, mistralThinkChunk{
-			Type:      "thinking",
-			Thinking:  []ccContentPart{{Type: "text", Text: block.Text}},
-			Signature: block.Signature,
-		})
+	chunks := make([]any, 0, len(content))
+	for _, segment := range content {
+		if segment.Kind == ccSegmentText {
+			if segment.Text != "" {
+				chunks = append(chunks, ccContentPart{Type: "text", Text: segment.Text})
+			}
+			continue
+		}
+		// The thinking field is required, also when it has no text.
+		chunk := mistralThinkChunk{Type: "thinking", Thinking: []ccContentPart{}, Signature: segment.Signature}
+		if segment.Text != "" {
+			chunk.Thinking = append(chunk.Thinking, ccContentPart{Type: "text", Text: segment.Text})
+		}
+		chunks = append(chunks, chunk)
 	}
-	if text != "" {
-		content = append(content, ccContentPart{Type: "text", Text: text})
-	}
-	msg.Content = content
+	msg.Content = chunks
 	return msg
 }
 
