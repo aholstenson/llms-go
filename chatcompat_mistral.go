@@ -9,7 +9,8 @@ import (
 //   - Request objects have additionalProperties false: an unknown field
 //     gives status 422. Thus stream_options and reasoning_content are never
 //     sent. The usage arrives in the last stream chunk without
-//     stream_options, and it has no reasoning token count.
+//     stream_options. Some models (Mistral 5 Nano) also give the reasoning
+//     token count, which the OpenAPI spec does not list.
 //   - Reasoning: reasoning_effort, with the values that each model accepts
 //     (Small 4 and Medium 3.5: none or high; Large 4: low, medium or high,
 //     and it always reasons). effortReasoning fits this.
