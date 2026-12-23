@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.0](https://github.com/aholstenson/llms-go/compare/v0.16.0...v0.17.0) (2026-12-23)
+
+
+### Features
+
+* Update model data to 2026-12-23 ([e7bd107](https://github.com/aholstenson/llms-go/commit/e7bd10736150c47a879bd31328e9580d4d33e823))
+
+
+### Bug Fixes
+
+* Keep signed Mistral reasoning intact across turns ([1c141dd](https://github.com/aholstenson/llms-go/commit/1c141dd0778fb30f820fce0a2d6fd32430923556))
+* Retry server errors that providers send inside a stream ([6001186](https://github.com/aholstenson/llms-go/commit/6001186777957d1f98328996fc1361786695f342))
+
 ## [0.16.0](https://github.com/aholstenson/llms-go/compare/v0.15.0...v0.16.0) (2026-12-11)
 
 
