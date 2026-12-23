@@ -222,7 +222,7 @@ var _ = Describe("PricingManager", func() {
 		It("should calculate costs with cache write tokens for Anthropic", func() {
 			stats := llms.CallStats{
 				Success: map[string]map[string]int{
-					"anthropic/claude-sonnet-4-5": {
+					"anthropic/claude-sonnet-4-6": {
 						"input_tokens":        500_000, // 0.5M tokens
 						"cached_write_tokens": 200_000, // 0.2M cache write tokens
 						"cached_read_tokens":  100_000, // 0.1M cache read tokens
@@ -233,11 +233,11 @@ var _ = Describe("PricingManager", func() {
 
 			costs := pm.CalculateCosts(stats)
 
-			// claude-sonnet-4.5: input $3/M, cache write $3.75/M, cache read $0.30/M, output $15/M
+			// claude-sonnet-4.6: input $3/M, cache write $3.75/M, cache read $0.30/M, output $15/M
 			// Expected: (0.5M * 3) + (0.2M * 3.75) + (0.1M * 0.30) + (0.1M * 15)
 			//         = $1.50 + $0.75 + $0.03 + $1.50 = $3.78
-			Expect(costs).To(HaveKey("anthropic/claude-sonnet-4-5"))
-			Expect(costs["anthropic/claude-sonnet-4-5"]).To(BeNumerically("~", 3.78, 0.001))
+			Expect(costs).To(HaveKey("anthropic/claude-sonnet-4-6"))
+			Expect(costs["anthropic/claude-sonnet-4-6"]).To(BeNumerically("~", 3.78, 0.001))
 		})
 
 		It("should calculate costs for multiple services", func() {

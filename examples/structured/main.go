@@ -21,7 +21,7 @@ func modelName() string {
 	if m := os.Getenv("LLM_EXAMPLE_MODEL"); m != "" {
 		return m
 	}
-	return "anthropic/claude-sonnet-4-5"
+	return "anthropic/claude-sonnet-5-6"
 }
 
 // Recipe is the shape we want the model to fill in. Struct tags drive the

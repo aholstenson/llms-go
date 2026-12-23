@@ -50,7 +50,7 @@ import llms "github.com/aholstenson/llms-go"
 ## Quick start
 
 Models are resolved through a `Manager` using fully-qualified
-`provider/model` names (for example, `anthropic/claude-sonnet-4-5`). By
+`provider/model` names (for example, `anthropic/claude-sonnet-5-6`). By
 default, API keys are read from environment variables: `ANTHROPIC_API_KEY`,
 `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`,
 `ZAI_API_KEY` (also accepts `ZHIPU_API_KEY`), or `GEMINI_API_KEY` (also
@@ -62,7 +62,7 @@ The following example initializes a manager and generates text:
 ```go
 manager := llms.NewManager()
 
-model, err := manager.GetModel(ctx, "anthropic/claude-sonnet-4-5")
+model, err := manager.GetModel(ctx, "anthropic/claude-sonnet-5-6")
 if err != nil {
     log.Fatal(err)
 }
@@ -635,7 +635,7 @@ Runnable programs live in [`examples/`](./examples):
 | [`examples/agent`](./examples/agent) | Multi-step tool calling with execution control |
 
 Each example reads the model name from `LLM_EXAMPLE_MODEL` (defaulting to
-`anthropic/claude-sonnet-4-5`) and the matching provider token from the
+`anthropic/claude-sonnet-5-6`) and the matching provider token from the
 environment. Run one with:
 
 ```sh
